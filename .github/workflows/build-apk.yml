@@ -19,14 +19,9 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
-    - name: Generate Keystores
+    - name: Generate Keystore
       run: |
-        if [ ! -f "debug.keystore" ]; then
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-        fi
-        if [ ! -f "my-upload-key.jks" ]; then
-          keytool -genkey -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cm Alarm,O=Android,C=US"
-        fi
+        keytool -genkey -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cm Alarm,O=Android,C=US"
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4
@@ -34,17 +29,14 @@ jobs:
     - name: Build Optimized Release APK
       run: |
         chmod +x gradlew
-        ./gradlew assembleRelease
-
-    - name: Sign Release APK
-      run: |
-        APK_PATH=$(find . -path "**/build/outputs/apk/release/*.apk" | head -n 1)
-        BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
-        $BUILD_TOOLS/zipalign -v -p 4 "$APK_PATH" app-aligned.apk
-        $BUILD_TOOLS/apksigner sign --ks my-upload-key.jks --ks-pass pass:android --key-pass pass:android --out Cm-Alarm-Smooth.apk app-aligned.apk
+        ./gradlew assembleRelease \
+          -Pandroid.injected.signing.store.file=$(pwd)/my-upload-key.jks \
+          -Pandroid.injected.signing.store.password=android \
+          -Pandroid.injected.signing.key.alias=upload \
+          -Pandroid.injected.signing.key.password=android
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
       with:
         name: Cm-Alarm-Smooth-APK
-        path: Cm-Alarm-Smooth.apk
+        path: "**/build/outputs/apk/release/*.apk"
