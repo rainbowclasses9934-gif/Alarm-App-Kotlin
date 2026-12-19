@@ -98,11 +98,7 @@ fun MainScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         // Main app content blurs smoothly ONLY while the glass Alarm Editor overlay is open
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .backdropBlurIf(isEditorOpen, radius = 20.dp)
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 700.dp
 
             Scaffold(

@@ -103,7 +103,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 _nowMillis.value = System.currentTimeMillis()
-                delay(15_000L)
+                delay(30_000L)
             }
         }
     }

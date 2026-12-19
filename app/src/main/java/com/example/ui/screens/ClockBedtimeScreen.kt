@@ -60,12 +60,10 @@ import com.example.data.TimeUtils
 import com.example.data.WorldCities
 import com.example.ui.components.GlassModalOverlay
 import com.example.ui.components.PremiumElevatedCard
-import com.example.ui.components.backdropBlurIf
 import com.example.ui.theme.ClockDisplayMedium
-import com.example.ui.theme.DawnAmber
-import com.example.ui.theme.HorizonTeal
 import kotlinx.coroutines.delay
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -78,11 +76,12 @@ fun ClockBedtimeScreen(
     onUpdateWorldZones: (List<String>) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var liveMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Separate slow 30s ticker ONLY for world clocks (never recomposes on seconds!)
+    var worldClockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
-            liveMillis = System.currentTimeMillis()
-            delay(1000L)
+            delay(30_000L)
+            worldClockMillis = System.currentTimeMillis()
         }
     }
 
@@ -90,24 +89,20 @@ fun ClockBedtimeScreen(
     var targetWakeMinute by remember { mutableIntStateOf(30) }
     var showCityPicker by remember { mutableStateOf(false) }
 
-    val cal = remember(liveMillis) { Calendar.getInstance().apply { timeInMillis = liveMillis } }
-    val hour = cal.get(Calendar.HOUR_OF_DAY)
-    val minute = cal.get(Calendar.MINUTE)
-    val second = cal.get(Calendar.SECOND)
-    val (digitalTime, period) = TimeUtils.formatTime(hour, minute, preferences.use24HourFormat)
-
     val bedtimes = remember(targetWakeHour, targetWakeMinute) {
         TimeUtils.calculateBedtimesForWake(targetWakeHour, targetWakeMinute)
     }
+
+    val accentPrimary = MaterialTheme.colorScheme.primary
+    val accentTertiary = MaterialTheme.colorScheme.tertiary
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
-                .backdropBlurIf(showCityPicker, radius = 16.dp),
+                .widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "title") {
                 Text(
@@ -118,64 +113,20 @@ fun ClockBedtimeScreen(
                 )
             }
 
+            // Isolated live clock card: ONLY this tiny scope recomposes every second!
             item(key = "analog_clock") {
-                PremiumElevatedCard(
-                    shape = RoundedCornerShape(28.dp),
-                    elevation = 12.dp,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    isActive = true,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        AnalogClockCanvas(
-                            hour = hour,
-                            minute = minute,
-                            second = second,
-                            modifier = Modifier.size(164.dp)
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(text = digitalTime, style = ClockDisplayMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                text = ":${String.format(java.util.Locale.US, "%02d", second)}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                            if (period.isNotEmpty()) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = period,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 6.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = TimeUtils.formatDateHindi(liveMillis),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                IsolatedLiveClockCard(use24Hour = preferences.use24HourFormat)
             }
 
             item(key = "sleep_calc") {
                 PremiumElevatedCard(
-                    shape = RoundedCornerShape(26.dp),
-                    elevation = 10.dp,
-                    accentColor = HorizonTeal,
+                    shape = RoundedCornerShape(22.dp),
+                    accentColor = accentTertiary,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = HorizonTeal, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = accentTertiary, modifier = Modifier.size(20.dp))
                             Text("नींद चक्र", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         }
                         Spacer(Modifier.height(12.dp))
@@ -206,7 +157,7 @@ fun ClockBedtimeScreen(
                                 Text(
                                     text = TimeUtils.formatTimeInline(targetWakeHour, targetWakeMinute, preferences.use24HourFormat),
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = DawnAmber,
+                                    color = accentPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -234,7 +185,7 @@ fun ClockBedtimeScreen(
                             bedtimes.forEachIndexed { idx, (bh, bm) ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (idx <= 1) HorizonTeal.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = if (idx <= 1) accentTertiary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .clickable { onCreateBedtimeAlarm(bh, bm, "सोने का समय") }
                                         .testTag("bedtime_slot_$idx")
@@ -244,7 +195,7 @@ fun ClockBedtimeScreen(
                                             text = TimeUtils.formatTimeInline(bh, bm, preferences.use24HourFormat),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (idx <= 1) HorizonTeal else MaterialTheme.colorScheme.onSurface
+                                            color = if (idx <= 1) accentTertiary else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(cycleLabels[idx], style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
@@ -271,7 +222,7 @@ fun ClockBedtimeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.Rounded.Public, contentDescription = null, tint = accentPrimary)
                         Text("विश्व घड़ी", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = { showCityPicker = true }, shape = CircleShape, modifier = Modifier.testTag("add_world_city_btn")) {
@@ -288,10 +239,11 @@ fun ClockBedtimeScreen(
                 contentType = { "world_city" }
             ) { zoneId ->
                 val city = remember(zoneId) { WorldCities.find(zoneId) }
-                val (zTime, zDate, zDiff) = TimeUtils.formatZoneTime(zoneId, preferences.use24HourFormat, liveMillis)
+                val (zTime, zDate, zDiff) = remember(zoneId, preferences.use24HourFormat, worldClockMillis) {
+                    TimeUtils.formatZoneTime(zoneId, preferences.use24HourFormat, worldClockMillis)
+                }
                 PremiumElevatedCard(
                     shape = RoundedCornerShape(20.dp),
-                    elevation = 7.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -317,7 +269,7 @@ fun ClockBedtimeScreen(
                             text = zTime,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = accentPrimary
                         )
                         if (preferences.worldClockZoneIds.size > 1) {
                             IconButton(
@@ -333,7 +285,6 @@ fun ClockBedtimeScreen(
             }
         }
 
-        // Frosted Glass City Picker Popup
         if (showCityPicker) {
             GlassModalOverlay(onDismissRequest = { showCityPicker = false }) {
                 Text("शहर चुनें", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -380,6 +331,76 @@ fun ClockBedtimeScreen(
     }
 }
 
+/**
+ * Self-contained live clock composable so 1-second ticks ONLY recompose this card,
+ * never the parent LazyColumn, sleep calculator, or world clock items.
+ */
+@Composable
+private fun IsolatedLiveClockCard(use24Hour: Boolean) {
+    var liveMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            liveMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val cal = remember(liveMillis) { Calendar.getInstance().apply { timeInMillis = liveMillis } }
+    val hour = cal.get(Calendar.HOUR_OF_DAY)
+    val minute = cal.get(Calendar.MINUTE)
+    val second = cal.get(Calendar.SECOND)
+    val (digitalTime, period) = remember(hour, minute, use24Hour) {
+        TimeUtils.formatTime(hour, minute, use24Hour)
+    }
+    val dateText = remember(cal.get(Calendar.DAY_OF_YEAR)) {
+        TimeUtils.formatDateHindi(liveMillis)
+    }
+
+    PremiumElevatedCard(
+        shape = RoundedCornerShape(22.dp),
+        isActive = true,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            AnalogClockCanvas(
+                hour = hour,
+                minute = minute,
+                second = second,
+                modifier = Modifier.size(164.dp)
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(text = digitalTime, style = ClockDisplayMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text = ":${String.format(Locale.US, "%02d", second)}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                if (period.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = period,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+            }
+            Text(
+                text = dateText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 @Composable
 private fun AnalogClockCanvas(
     hour: Int,
@@ -397,7 +418,7 @@ private fun AnalogClockCanvas(
         val center = Offset(size.width / 2f, size.height / 2f)
 
         drawCircle(
-            color = outline.copy(alpha = 0.45f),
+            color = outline.copy(alpha = 0.6f),
             radius = radius - 4.dp.toPx(),
             center = center,
             style = Stroke(width = 2.dp.toPx())

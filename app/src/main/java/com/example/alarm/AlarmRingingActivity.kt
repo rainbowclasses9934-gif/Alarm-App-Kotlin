@@ -105,7 +105,15 @@ class AlarmRingingActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         configureLockScreen()
 
         val alarmId = intent.getIntExtra(AlarmConstants.EXTRA_ALARM_ID, -1)
@@ -271,24 +279,6 @@ private fun AlarmRingingScreen(
     onSnooze: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMillis = System.currentTimeMillis()
-            delay(1000L)
-        }
-    }
-
-    val cal = remember(nowMillis) {
-        java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
-    }
-    val (timeText, period) = TimeUtils.formatTime(
-        cal.get(java.util.Calendar.HOUR_OF_DAY),
-        cal.get(java.util.Calendar.MINUTE),
-        use24Hour
-    )
-    val dateText = TimeUtils.formatDateHindi(nowMillis)
-
     val infiniteTransition = rememberInfiniteTransition(label = "ring_pulse")
     val pulse by infiniteTransition.animateFloat(
         initialValue = 0.7f,
@@ -375,29 +365,7 @@ private fun AlarmRingingScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = timeText,
-                    style = ClockDisplayLarge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Medium
-                )
-                if (period.isNotEmpty()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = period,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = DawnAmber,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                }
-            }
-
-            Text(
-                text = dateText,
-                style = MaterialTheme.typography.bodyLarge,
-                color = Color.White.copy(alpha = 0.85f)
-            )
+            RingingLiveClock(use24Hour = use24Hour)
 
             Spacer(Modifier.height(14.dp))
 
@@ -509,5 +477,53 @@ private fun AlarmRingingScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RingingLiveClock(use24Hour: Boolean) {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+    val cal = remember(nowMillis) {
+        java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+    }
+    val (timeText, period) = remember(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), use24Hour) {
+        TimeUtils.formatTime(
+            cal.get(java.util.Calendar.HOUR_OF_DAY),
+            cal.get(java.util.Calendar.MINUTE),
+            use24Hour
+        )
+    }
+    val dateText = remember(cal.get(java.util.Calendar.DAY_OF_YEAR)) {
+        TimeUtils.formatDateHindi(nowMillis)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = timeText,
+                style = ClockDisplayLarge,
+                color = Color.White,
+                fontWeight = FontWeight.Medium
+            )
+            if (period.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = period,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DawnAmber,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+        }
+        Text(
+            text = dateText,
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White.copy(alpha = 0.85f)
+        )
     }
 }

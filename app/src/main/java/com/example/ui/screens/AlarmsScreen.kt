@@ -1,12 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,14 +63,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -86,9 +82,16 @@ import com.example.data.TimeUtils
 import com.example.ui.components.GlowingToggleSwitch
 import com.example.ui.components.PremiumElevatedCard
 import com.example.ui.theme.ClockCardTime
-import com.example.ui.theme.DawnAmber
-import com.example.ui.theme.DawnCoral
 
+private val quickAlarmOptions = listOf(
+    10 to "+10 मि",
+    20 to "नैप 20 मि",
+    30 to "+30 मि",
+    45 to "+45 मि",
+    60 to "+1 घं"
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AlarmsScreen(
     alarms: List<AlarmItem>,
@@ -129,15 +132,19 @@ fun AlarmsScreen(
         RepeatDay.orderedFrom(preferences.startOfWeek)
     }
 
+    val dateLabel = remember(nowMillis) {
+        TimeUtils.formatDateHindi(nowMillis)
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        // Single optimized LazyColumn — zero nested LazyRow / nested scrolling
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Crisp Top Header: Cm Alarm
             item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -152,7 +159,7 @@ fun AlarmsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = TimeUtils.formatDateHindi(nowMillis),
+                            text = dateLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -192,7 +199,6 @@ fun AlarmsScreen(
                 }
             }
 
-            // Search bar
             item(key = "search", contentType = "search") {
                 AnimatedVisibility(visible = showSearch) {
                     OutlinedTextField(
@@ -201,7 +207,7 @@ fun AlarmsScreen(
                         placeholder = { Text("खोजें...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("alarm_search_input")
@@ -209,7 +215,6 @@ fun AlarmsScreen(
                 }
             }
 
-            // Floating 3D Hero Card
             item(key = "hero", contentType = "hero") {
                 NextAlarmHeroCard(
                     nextAlarmPair = nextUpcoming,
@@ -222,28 +227,20 @@ fun AlarmsScreen(
                 )
             }
 
-            // Quick Alarm Chips (Crisp Labels)
+            // Quick Alarm Chips via FlowRow (zero nested scrolling)
             item(key = "quick", contentType = "quick") {
-                LazyRow(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically
                 ) {
-                    item(key = "quick_icon") {
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = "त्वरित",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    val quickOptions = listOf(
-                        10 to "+10 मि",
-                        20 to "नैप 20 मि",
-                        30 to "+30 मि",
-                        45 to "+45 मि",
-                        60 to "+1 घं"
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "त्वरित",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    items(quickOptions, key = { it.first }) { (mins, title) ->
+                    quickAlarmOptions.forEach { (mins, title) ->
                         AssistChip(
                             onClick = { onQuickAlarm(mins, title) },
                             label = { Text(title, style = MaterialTheme.typography.labelMedium) },
@@ -251,8 +248,9 @@ fun AlarmsScreen(
                                 Icon(Icons.Rounded.AlarmAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                             },
                             shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             colors = AssistChipDefaults.assistChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                containerColor = MaterialTheme.colorScheme.surface,
                                 labelColor = MaterialTheme.colorScheme.onSurface,
                                 leadingIconContentColor = MaterialTheme.colorScheme.primary
                             ),
@@ -262,23 +260,25 @@ fun AlarmsScreen(
                 }
             }
 
-            // Category Filter Chips
+            // Category Filter Chips via FlowRow (zero nested scrolling)
             item(key = "filters", contentType = "filters") {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item(key = "filter_all_chip") {
-                        FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                            label = { Text("सभी ${alarms.size}") },
-                            shape = CircleShape,
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier.testTag("filter_all")
-                        )
-                    }
-                    items(AlarmCategory.entries, key = { it.name }) { cat ->
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                        label = { Text("सभी ${alarms.size}") },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier.testTag("filter_all")
+                    )
+                    AlarmCategory.entries.forEach { cat ->
                         val count = alarms.count { it.category == cat }
                         if (count > 0 || selectedCategory == cat) {
                             FilterChip(
@@ -287,8 +287,9 @@ fun AlarmsScreen(
                                 label = { Text("${cat.labelHi} $count") },
                                 shape = CircleShape,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Color(cat.colorHex).copy(alpha = 0.25f),
-                                    selectedLabelColor = MaterialTheme.colorScheme.onSurface
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
                                 modifier = Modifier.testTag("filter_${cat.name.lowercase()}")
                             )
@@ -297,7 +298,6 @@ fun AlarmsScreen(
                 }
             }
 
-            // Elevated Floating Alarm Cards
             if (filteredAlarms.isEmpty()) {
                 item(key = "empty", contentType = "empty") {
                     EmptyAlarmsCard(onCreateNew = onCreateNew)
@@ -339,84 +339,60 @@ private fun NextAlarmHeroCard(
     val hasAlarm = nextAlarmPair != null
 
     PremiumElevatedCard(
-        shape = RoundedCornerShape(28.dp),
-        elevation = 14.dp,
+        shape = RoundedCornerShape(22.dp),
         accentColor = primary,
         isActive = hasAlarm,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Canvas(
-                modifier = Modifier
-                    .matchParentSize()
-                    .alpha(0.45f)
+        Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(DawnAmber, DawnCoral, Color.Transparent)),
-                    startAngle = 200f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(size.width * 0.56f, -size.height * 0.15f),
-                    size = Size(size.height * 1.4f, size.height * 1.4f),
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawCircle(
-                    color = DawnAmber.copy(alpha = 0.14f),
-                    radius = size.height * 0.55f,
-                    center = Offset(size.width * 0.92f, size.height * 0.25f)
+                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                Text(
+                    text = if (hasAlarm) "अगला अलार्म" else "कोई सक्रिय अलार्म नहीं",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = primary
                 )
             }
 
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = if (hasAlarm) "अगला अलार्म" else "कोई सक्रिय अलार्म नहीं",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = primary
-                    )
-                }
+            Spacer(Modifier.height(6.dp))
 
+            if (nextAlarmPair != null) {
+                val (alarm, triggerMillis) = nextAlarmPair
+                Text(
+                    text = TimeUtils.formatCountdownHindi(triggerMillis, nowMillis),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${TimeUtils.formatTimeInline(alarm.hour, alarm.minute, use24Hour)} • ${alarm.label.ifBlank { "अलार्म" }}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(Modifier.height(6.dp))
-
-                if (nextAlarmPair != null) {
-                    val (alarm, triggerMillis) = nextAlarmPair
-                    Text(
-                        text = TimeUtils.formatCountdownHindi(triggerMillis, nowMillis),
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${TimeUtils.formatTimeInline(alarm.hour, alarm.minute, use24Hour)} • ${alarm.label.ifBlank { "अलार्म" }}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = onSkipNext, modifier = Modifier.testTag("hero_skip_button")) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("छोड़ें")
-                        }
-                        TextButton(onClick = onPreview, modifier = Modifier.testTag("hero_preview_button")) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("टेस्ट")
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = onSkipNext, modifier = Modifier.testTag("hero_skip_button")) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("छोड़ें")
                     }
-                } else {
-                    Text(
-                        text = "शांत नींद",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    TextButton(onClick = onPreview, modifier = Modifier.testTag("hero_preview_button")) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("टेस्ट")
+                    }
                 }
+            } else {
+                Text(
+                    text = "शांत नींद",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
@@ -440,12 +416,21 @@ private fun AlarmItemCard(
     val (timeText, period) = remember(alarm.hour, alarm.minute, use24Hour) {
         TimeUtils.formatTime(alarm.hour, alarm.minute, use24Hour)
     }
-    val accentColor = remember(alarm.categoryName) { Color(alarm.category.colorHex) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val accentColor = remember(alarm.categoryName, isDark) {
+        if (isDark) Color(alarm.category.colorHex)
+        else when (alarm.category) {
+            AlarmCategory.GENERAL, AlarmCategory.MORNING -> Color(0xFF2563EB)
+            AlarmCategory.WORK -> Color(0xFF0284C7)
+            AlarmCategory.HEALTH -> Color(0xFF059669)
+            AlarmCategory.STUDY -> Color(0xFF7C3AED)
+            AlarmCategory.TRAVEL -> Color(0xFFDC2626)
+        }
+    }
     val hasActiveSkip = alarm.isEnabled && alarm.skipNextOccurrenceMillis > nowMillis
 
     PremiumElevatedCard(
-        shape = RoundedCornerShape(24.dp),
-        elevation = 8.dp,
+        shape = RoundedCornerShape(22.dp),
         accentColor = accentColor,
         isActive = alarm.isEnabled,
         onClick = onClick,
@@ -555,7 +540,7 @@ private fun AlarmItemCard(
                                     .size(24.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (selected && alarm.isEnabled) accentColor.copy(alpha = 0.24f)
+                                        if (selected && alarm.isEnabled) accentColor.copy(alpha = 0.14f)
                                         else if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
                                         else Color.Transparent
                                     ),
@@ -566,7 +551,7 @@ private fun AlarmItemCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (selected && alarm.isEnabled) accentColor
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0.9f else 0.42f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0.9f else 0.45f)
                                 )
                             }
                         }
@@ -597,7 +582,7 @@ private fun AlarmItemCard(
                         Icon(Icons.Rounded.RecordVoiceOver, "बोलकर", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
                     }
                     if (alarm.flashlightEnabled) {
-                        Icon(Icons.Rounded.FlashOn, "फ्लैश", tint = DawnAmber, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.FlashOn, "फ्लैश", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                     }
                     if (alarm.snoozeEnabled) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -633,8 +618,7 @@ private fun AlarmItemCard(
 @Composable
 private fun EmptyAlarmsCard(onCreateNew: () -> Unit) {
     PremiumElevatedCard(
-        shape = RoundedCornerShape(28.dp),
-        elevation = 10.dp,
+        shape = RoundedCornerShape(22.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -650,7 +634,7 @@ private fun EmptyAlarmsCard(onCreateNew: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(132.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(22.dp))
             )
             Text("कोई अलार्म नहीं", style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = onCreateNew, modifier = Modifier.testTag("empty_create_alarm_btn")) {

@@ -158,8 +158,7 @@ fun AlarmEditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isDark) Color(0xD90A0F1F) else Color(0xEBFAF5EE))
-                .backdropBlurIf(anyModalOpen, radius = 16.dp)
+                .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {

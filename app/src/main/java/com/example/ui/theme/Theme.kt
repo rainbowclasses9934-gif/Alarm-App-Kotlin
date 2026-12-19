@@ -13,7 +13,7 @@ import com.example.data.ThemeMode
 
 private val DarkColorScheme = darkColorScheme(
     primary = DawnAmber,
-    onPrimary = Color(0xFF2B1700),
+    onPrimary = Color(0xFF1E1400),
     primaryContainer = DawnAmberDark,
     onPrimaryContainer = DawnAmberLight,
     secondary = DawnCoral,
@@ -23,7 +23,7 @@ private val DarkColorScheme = darkColorScheme(
     tertiary = HorizonTeal,
     onTertiary = Color(0xFF002533),
     tertiaryContainer = HorizonTealDark,
-    onTertiaryContainer = Color(0xFFC2EEFF),
+    onTertiaryContainer = Color(0xFFBAE6FD),
     background = ObsidianBg,
     onBackground = CreamText,
     surface = ObsidianSurface,
@@ -32,43 +32,43 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = CreamTextMuted,
     surfaceContainerLowest = Color(0xFF080C18),
     surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceVariant,
+    surfaceContainer = ObsidianSurface,
     surfaceContainerHigh = ObsidianSurfaceHigh,
-    surfaceContainerHighest = Color(0xFF2C3A62),
+    surfaceContainerHighest = Color(0xFF2B3A66),
     outline = ObsidianOutline,
     outlineVariant = ObsidianOutlineSubtle,
-    error = StatusError,
+    error = Color(0xFFF87171),
     onError = Color(0xFF3C0004)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = LightAmberPrimary,
-    onPrimary = Color.White,
-    primaryContainer = LightAmberContainer,
-    onPrimaryContainer = Color(0xFF3B1D00),
-    secondary = LightCoralSecondary,
-    onSecondary = Color.White,
-    secondaryContainer = LightCoralContainer,
-    onSecondaryContainer = Color(0xFF3E1205),
-    tertiary = LightTealTertiary,
-    onTertiary = Color.White,
-    tertiaryContainer = LightTealContainer,
-    onTertiaryContainer = Color(0xFF002330),
-    background = IvoryBg,
-    onBackground = InkText,
-    surface = IvorySurface,
-    onSurface = InkText,
-    surfaceVariant = IvorySurfaceVariant,
-    onSurfaceVariant = InkTextMuted,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF9F3EA),
-    surfaceContainer = IvorySurface,
-    surfaceContainerHigh = IvorySurfaceVariant,
-    surfaceContainerHighest = IvorySurfaceHigh,
-    outline = IvoryOutline,
-    outlineVariant = Color(0xFFDFD2C0),
-    error = Color(0xFFB3261E),
-    onError = Color.White
+    primary = LightBluePrimary,
+    onPrimary = PureWhite,
+    primaryContainer = LightBlueContainer,
+    onPrimaryContainer = LightBlueOnContainer,
+    secondary = LightRedSecondary,
+    onSecondary = PureWhite,
+    secondaryContainer = LightRedContainer,
+    onSecondaryContainer = LightRedOnContainer,
+    tertiary = LightEmeraldTertiary,
+    onTertiary = PureWhite,
+    tertiaryContainer = LightEmeraldContainer,
+    onTertiaryContainer = LightEmeraldOnContainer,
+    background = LightCanvasBg,
+    onBackground = LightInkText,
+    surface = PureWhite,
+    onSurface = LightInkText,
+    surfaceVariant = LightSurfaceMuted,
+    onSurfaceVariant = LightInkMuted,
+    surfaceContainerLowest = PureWhite,
+    surfaceContainerLow = PureWhite,
+    surfaceContainer = PureWhite,
+    surfaceContainerHigh = LightSurfaceMuted,
+    surfaceContainerHighest = LightSurfaceHigh,
+    outline = LightBorderStrong,
+    outlineVariant = LightBorder,
+    error = LightRedSecondary,
+    onError = PureWhite
 )
 
 val AppShapes = Shapes(
@@ -80,15 +80,18 @@ val AppShapes = Shapes(
 )
 
 @Composable
+fun shouldUseDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
+    ThemeMode.DARK -> true
+    ThemeMode.LIGHT -> false
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+}
+
+@Composable
 fun PrabhatTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     content: @Composable () -> Unit
 ) {
-    val useDark = when (themeMode) {
-        ThemeMode.DARK -> true
-        ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val useDark = shouldUseDarkTheme(themeMode)
     val colorScheme = if (useDark) DarkColorScheme else LightColorScheme
 
     MaterialTheme(
