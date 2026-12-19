@@ -19,10 +19,13 @@ jobs:
         java-version: '17'
         distribution: 'temurin'
 
-    - name: Generate Keystore
+    - name: Generate Keystores
       run: |
         if [ ! -f "debug.keystore" ]; then
           keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+        fi
+        if [ ! -f "my-upload-key.jks" ]; then
+          keytool -genkey -v -keystore my-upload-key.jks -storepass android -alias upload -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Cm Alarm,O=Android,C=US"
         fi
 
     - name: Setup Gradle
@@ -38,7 +41,7 @@ jobs:
         APK_PATH=$(find . -path "**/build/outputs/apk/release/*.apk" | head -n 1)
         BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
         $BUILD_TOOLS/zipalign -v -p 4 "$APK_PATH" app-aligned.apk
-        $BUILD_TOOLS/apksigner sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --out Cm-Alarm-Smooth.apk app-aligned.apk
+        $BUILD_TOOLS/apksigner sign --ks my-upload-key.jks --ks-pass pass:android --key-pass pass:android --out Cm-Alarm-Smooth.apk app-aligned.apk
 
     - name: Upload APK
       uses: actions/upload-artifact@v4
