@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">प्रभात अलार्म</string>
+    <string name="channel_alarm_ring_name">अलार्म रिंग</string>
+    <string name="channel_alarm_ring_desc">सक्रिय अलार्म के लिए उच्च-प्राथमिकता सूचना</string>
+    <string name="channel_alarm_upcoming_name">आगामी अलार्म</string>
+    <string name="channel_alarm_upcoming_desc">अगले अलार्म की शांत सूचना</string>
+    <string name="channel_wakeup_check_name">वेक-अप जांच</string>
+    <string name="channel_wakeup_check_desc">अलार्म बंद करने के बाद जांच सूचना</string>
+    <string name="channel_timer_name">टाइमर</string>
+    <string name="channel_timer_desc">टाइमर पूरा होने की सूचना</string>
+</resources>
