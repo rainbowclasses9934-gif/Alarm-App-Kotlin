@@ -22,8 +22,18 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4
 
-    - name: Build Debug APK
+    - name: Find Project & Build APK
       run: |
+        echo "Searching for Android project files..."
+        ls -la
+        GRADLE_DIR=$(find . -maxdepth 3 \( -name "settings.gradle" -o -name "settings.gradle.kts" -o -name "build.gradle" -o -name "build.gradle.kts" \) -print -quit | xargs -r dirname)
+        if [ -z "$GRADLE_DIR" ]; then
+          echo "ERROR: No Gradle project found! Listing all files:"
+          find . -maxdepth 4
+          exit 1
+        fi
+        echo "Found Gradle project in: $GRADLE_DIR"
+        cd "$GRADLE_DIR"
         if [ -f "./gradlew" ]; then
           chmod +x gradlew
           ./gradlew assembleDebug
