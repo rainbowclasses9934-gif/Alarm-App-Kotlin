@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashOn
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -46,8 +44,6 @@ import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -57,8 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,6 +83,8 @@ import com.example.data.AlarmPreferences
 import com.example.data.DismissalMission
 import com.example.data.RepeatDay
 import com.example.data.TimeUtils
+import com.example.ui.components.GlowingToggleSwitch
+import com.example.ui.components.PremiumElevatedCard
 import com.example.ui.theme.ClockCardTime
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.DawnCoral
@@ -129,16 +125,20 @@ fun AlarmsScreen(
         }
     }
 
+    val orderedDays = remember(preferences.startOfWeek) {
+        RepeatDay.orderedFrom(preferences.startOfWeek)
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header
-            item {
+            // Crisp Top Header: Cm Alarm
+            item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -146,13 +146,14 @@ fun AlarmsScreen(
                 ) {
                     Column {
                         Text(
-                            text = "प्रभात अलार्म",
+                            text = "Cm Alarm",
                             style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = TimeUtils.formatDateHindi(nowMillis),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -166,7 +167,7 @@ fun AlarmsScreen(
                         ) {
                             Icon(
                                 imageVector = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = "अलार्म खोजें",
+                                contentDescription = "खोजें",
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
@@ -174,7 +175,7 @@ fun AlarmsScreen(
                             onClick = {
                                 onPreviewAlarm(
                                     nextUpcoming?.first ?: AlarmItem(
-                                        label = "टेस्ट अलार्म",
+                                        label = "Cm Alarm",
                                         dismissalMissionName = DismissalMission.MATH.name
                                     )
                                 )
@@ -183,7 +184,7 @@ fun AlarmsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = "अलार्म टेस्ट करें",
+                                contentDescription = "टेस्ट",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -192,94 +193,84 @@ fun AlarmsScreen(
             }
 
             // Search bar
-            item {
+            item(key = "search", contentType = "search") {
                 AnimatedVisibility(visible = showSearch) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("लेबल या नोट से खोजें...") },
+                        placeholder = { Text("खोजें...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 4.dp)
                             .testTag("alarm_search_input")
                     )
                 }
             }
 
-            // Hero Next Alarm Countdown Card
-            item {
+            // Floating 3D Hero Card
+            item(key = "hero", contentType = "hero") {
                 NextAlarmHeroCard(
                     nextAlarmPair = nextUpcoming,
                     use24Hour = preferences.use24HourFormat,
                     nowMillis = nowMillis,
                     onSkipNext = { nextUpcoming?.first?.let(onSkipNext) },
                     onPreview = {
-                        onPreviewAlarm(
-                            nextUpcoming?.first ?: AlarmItem(label = "सुबह का अलार्म")
-                        )
+                        onPreviewAlarm(nextUpcoming?.first ?: AlarmItem(label = "Cm Alarm"))
                     }
                 )
             }
 
-            // Quick Alarm Chips
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            // Quick Alarm Chips (Crisp Labels)
+            item(key = "quick", contentType = "quick") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "quick_icon") {
                         Icon(
                             imageVector = Icons.Rounded.Bolt,
-                            contentDescription = null,
+                            contentDescription = "त्वरित",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "त्वरित अलार्म (Quick)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val quickOptions = listOf(
-                            10 to "+10 मि",
-                            20 to "पॉवर नैप 20 मि",
-                            30 to "+30 मि",
-                            45 to "+45 मि",
-                            60 to "+1 घंटा"
+                    val quickOptions = listOf(
+                        10 to "+10 मि",
+                        20 to "नैप 20 मि",
+                        30 to "+30 मि",
+                        45 to "+45 मि",
+                        60 to "+1 घं"
+                    )
+                    items(quickOptions, key = { it.first }) { (mins, title) ->
+                        AssistChip(
+                            onClick = { onQuickAlarm(mins, title) },
+                            label = { Text(title, style = MaterialTheme.typography.labelMedium) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.AlarmAdd, contentDescription = null, modifier = Modifier.size(15.dp))
+                            },
+                            shape = CircleShape,
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                labelColor = MaterialTheme.colorScheme.onSurface,
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            modifier = Modifier.testTag("quick_alarm_$mins")
                         )
-                        items(quickOptions) { (mins, title) ->
-                            AssistChip(
-                                onClick = { onQuickAlarm(mins, title) },
-                                label = { Text(title, style = MaterialTheme.typography.labelLarge) },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.AlarmAdd,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    leadingIconContentColor = MaterialTheme.colorScheme.primary
-                                ),
-                                modifier = Modifier.testTag("quick_alarm_$mins")
-                            )
-                        }
                     }
                 }
             }
 
             // Category Filter Chips
-            item {
+            item(key = "filters", contentType = "filters") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item {
+                    item(key = "filter_all_chip") {
                         FilterChip(
                             selected = selectedCategory == null,
                             onClick = { selectedCategory = null },
-                            label = { Text("सभी (${alarms.size})") },
+                            label = { Text("सभी ${alarms.size}") },
+                            shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -287,13 +278,14 @@ fun AlarmsScreen(
                             modifier = Modifier.testTag("filter_all")
                         )
                     }
-                    items(AlarmCategory.entries) { cat ->
+                    items(AlarmCategory.entries, key = { it.name }) { cat ->
                         val count = alarms.count { it.category == cat }
                         if (count > 0 || selectedCategory == cat) {
                             FilterChip(
                                 selected = selectedCategory == cat,
                                 onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                                label = { Text("${cat.labelHi} ($count)") },
+                                label = { Text("${cat.labelHi} $count") },
+                                shape = CircleShape,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = Color(cat.colorHex).copy(alpha = 0.25f),
                                     selectedLabelColor = MaterialTheme.colorScheme.onSurface
@@ -305,16 +297,21 @@ fun AlarmsScreen(
                 }
             }
 
-            // Alarm Cards or Empty State
+            // Elevated Floating Alarm Cards
             if (filteredAlarms.isEmpty()) {
-                item {
+                item(key = "empty", contentType = "empty") {
                     EmptyAlarmsCard(onCreateNew = onCreateNew)
                 }
             } else {
-                items(filteredAlarms, key = { it.id }) { alarm ->
+                items(
+                    items = filteredAlarms,
+                    key = { it.id },
+                    contentType = { "alarm_card" }
+                ) { alarm ->
                     AlarmItemCard(
                         alarm = alarm,
-                        preferences = preferences,
+                        orderedDays = orderedDays,
+                        use24Hour = preferences.use24HourFormat,
                         nowMillis = nowMillis,
                         onToggle = { enabled -> onToggleAlarm(alarm, enabled) },
                         onClick = { onEditAlarm(alarm) },
@@ -339,39 +336,27 @@ private fun NextAlarmHeroCard(
     onPreview: () -> Unit
 ) {
     val primary = MaterialTheme.colorScheme.primary
-    val secondary = MaterialTheme.colorScheme.secondary
+    val hasAlarm = nextAlarmPair != null
 
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 4.dp,
+    PremiumElevatedCard(
+        shape = RoundedCornerShape(28.dp),
+        elevation = 14.dp,
+        accentColor = primary,
+        isActive = hasAlarm,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            primary.copy(alpha = 0.16f),
-                            secondary.copy(alpha = 0.08f),
-                            Color.Transparent
-                        )
-                    )
-                )
-        ) {
-            // Subtle decorative sunrise arc drawn via Canvas
+        Box(modifier = Modifier.fillMaxWidth()) {
             Canvas(
                 modifier = Modifier
                     .matchParentSize()
-                    .alpha(0.5f)
+                    .alpha(0.45f)
             ) {
                 drawArc(
                     brush = Brush.sweepGradient(listOf(DawnAmber, DawnCoral, Color.Transparent)),
                     startAngle = 200f,
                     sweepAngle = 140f,
                     useCenter = false,
-                    topLeft = Offset(size.width * 0.58f, -size.height * 0.15f),
+                    topLeft = Offset(size.width * 0.56f, -size.height * 0.15f),
                     size = Size(size.height * 1.4f, size.height * 1.4f),
                     style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
                 )
@@ -382,25 +367,20 @@ private fun NextAlarmHeroCard(
                 )
             }
 
-            Column(modifier = Modifier.padding(20.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WbSunny,
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
                     Text(
-                        text = if (nextAlarmPair != null) "अगला सक्रिय अलार्म" else "कोई सक्रिय अलार्म नहीं",
+                        text = if (hasAlarm) "अगला अलार्म" else "कोई सक्रिय अलार्म नहीं",
                         style = MaterialTheme.typography.labelLarge,
                         color = primary
                     )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
 
                 if (nextAlarmPair != null) {
                     val (alarm, triggerMillis) = nextAlarmPair
@@ -410,7 +390,6 @@ private fun NextAlarmHeroCard(
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "${TimeUtils.formatTimeInline(alarm.hour, alarm.minute, use24Hour)} • ${alarm.label.ifBlank { "अलार्म" }}",
                         style = MaterialTheme.typography.bodyMedium,
@@ -418,35 +397,24 @@ private fun NextAlarmHeroCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(
-                            onClick = onSkipNext,
-                            modifier = Modifier.testTag("hero_skip_button")
-                        ) {
-                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = onSkipNext, modifier = Modifier.testTag("hero_skip_button")) {
+                            Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("अगला छोड़ें")
+                            Text("छोड़ें")
                         }
-                        TextButton(
-                            onClick = onPreview,
-                            modifier = Modifier.testTag("hero_preview_button")
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        TextButton(onClick = onPreview, modifier = Modifier.testTag("hero_preview_button")) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("टेस्ट करें")
+                            Text("टेस्ट")
                         }
                     }
                 } else {
                     Text(
-                        text = "आराम से सोएँ",
+                        text = "शांत नींद",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "नया अलार्म लगाने के लिए नीचे '+' बटन दबाएँ या त्वरित अलार्म चुनें।",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -457,7 +425,8 @@ private fun NextAlarmHeroCard(
 @Composable
 private fun AlarmItemCard(
     alarm: AlarmItem,
-    preferences: AlarmPreferences,
+    orderedDays: List<RepeatDay>,
+    use24Hour: Boolean,
     nowMillis: Long,
     onToggle: (Boolean) -> Unit,
     onClick: () -> Unit,
@@ -468,34 +437,30 @@ private fun AlarmItemCard(
     onPreview: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val (timeText, period) = TimeUtils.formatTime(alarm.hour, alarm.minute, preferences.use24HourFormat)
-    val accentColor = Color(alarm.category.colorHex)
-    val orderedDays = remember(preferences.startOfWeek) { RepeatDay.orderedFrom(preferences.startOfWeek) }
+    val (timeText, period) = remember(alarm.hour, alarm.minute, use24Hour) {
+        TimeUtils.formatTime(alarm.hour, alarm.minute, use24Hour)
+    }
+    val accentColor = remember(alarm.categoryName) { Color(alarm.category.colorHex) }
     val hasActiveSkip = alarm.isEnabled && alarm.skipNextOccurrenceMillis > nowMillis
 
-    Card(
+    PremiumElevatedCard(
+        shape = RoundedCornerShape(24.dp),
+        elevation = 8.dp,
+        accentColor = accentColor,
+        isActive = alarm.isEnabled,
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("alarm_card_${alarm.id}"),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (alarm.isEnabled) {
-                MaterialTheme.colorScheme.surfaceContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            }
-        )
+            .testTag("alarm_card_${alarm.id}")
     ) {
-        Column(modifier = Modifier.padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+        Column(modifier = Modifier.padding(start = 18.dp, end = 10.dp, top = 14.dp, bottom = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Time & Category Badge
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
@@ -504,7 +469,7 @@ private fun AlarmItemCard(
                         )
                         Text(
                             text = alarm.label.ifBlank { alarm.category.labelHi },
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.labelLarge,
                             color = if (alarm.isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -514,29 +479,25 @@ private fun AlarmItemCard(
                         Text(
                             text = timeText,
                             style = ClockCardTime,
-                            color = if (alarm.isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            color = if (alarm.isEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         )
                         if (period.isNotEmpty()) {
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = period,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (alarm.isEnabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (alarm.isEnabled) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                                 modifier = Modifier.padding(bottom = 5.dp)
                             )
                         }
                     }
                 }
 
-                // Switch + overflow menu
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
+                    GlowingToggleSwitch(
                         checked = alarm.isEnabled,
                         onCheckedChange = onToggle,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        ),
+                        activeColor = accentColor,
                         modifier = Modifier.testTag("alarm_switch_${alarm.id}")
                     )
                     Box {
@@ -546,44 +507,32 @@ private fun AlarmItemCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "अधिक विकल्प",
+                                contentDescription = "विकल्प",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
-                                text = { Text("टेस्ट करें (बजाएँ)") },
+                                text = { Text("टेस्ट") },
                                 leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onPreview()
-                                }
+                                onClick = { menuExpanded = false; onPreview() }
                             )
                             if (alarm.isEnabled) {
                                 DropdownMenuItem(
-                                    text = { Text(if (hasActiveSkip) "छोड़ना रद्द करें" else "अगला एक बार छोड़ें") },
+                                    text = { Text(if (hasActiveSkip) "चालू करें" else "एक बार छोड़ें") },
                                     leadingIcon = { Icon(Icons.Rounded.SkipNext, contentDescription = null) },
-                                    onClick = {
-                                        menuExpanded = false
-                                        if (hasActiveSkip) onUndoSkip() else onSkipNext()
-                                    }
+                                    onClick = { menuExpanded = false; if (hasActiveSkip) onUndoSkip() else onSkipNext() }
                                 )
                             }
                             DropdownMenuItem(
-                                text = { Text("कॉपी बनाएँ") },
+                                text = { Text("कॉपी") },
                                 leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDuplicate()
-                                }
+                                onClick = { menuExpanded = false; onDuplicate() }
                             )
                             DropdownMenuItem(
                                 text = { Text("हटाएँ", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onDelete()
-                                }
+                                onClick = { menuExpanded = false; onDelete() }
                             )
                         }
                     }
@@ -592,9 +541,8 @@ private fun AlarmItemCard(
 
             Spacer(Modifier.height(6.dp))
 
-            // Repeat day dots + schedule label
             Row(
-                modifier = Modifier.fillMaxWidth().padding(end = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -618,7 +566,7 @@ private fun AlarmItemCard(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (selected && alarm.isEnabled) accentColor
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0.9f else 0.45f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (selected) 0.9f else 0.42f)
                                 )
                             }
                         }
@@ -626,37 +574,33 @@ private fun AlarmItemCard(
                 } else {
                     Text(
                         text = TimeUtils.formatRepeatSummaryHindi(alarm),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                // Active Feature Badges
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     when (alarm.dismissalMission) {
-                        DismissalMission.MATH -> FeatureIconBadge(Icons.Rounded.Calculate, "गणित चैलेंज", accentColor)
-                        DismissalMission.SHAKE -> FeatureIconBadge(Icons.Rounded.Vibration, "शेक चैलेंज", accentColor)
-                        DismissalMission.TYPING -> FeatureIconBadge(Icons.Rounded.Keyboard, "टाइपिंग चैलेंज", accentColor)
-                        DismissalMission.MEMORY -> FeatureIconBadge(Icons.Rounded.Psychology, "मेमोरी चैलेंज", accentColor)
+                        DismissalMission.MATH -> Icon(Icons.Rounded.Calculate, "गणित", tint = accentColor, modifier = Modifier.size(16.dp))
+                        DismissalMission.SHAKE -> Icon(Icons.Rounded.Vibration, "शेक", tint = accentColor, modifier = Modifier.size(16.dp))
+                        DismissalMission.TYPING -> Icon(Icons.Rounded.Keyboard, "टाइप", tint = accentColor, modifier = Modifier.size(16.dp))
+                        DismissalMission.MEMORY -> Icon(Icons.Rounded.Psychology, "मेमोरी", tint = accentColor, modifier = Modifier.size(16.dp))
                         DismissalMission.NONE -> Unit
                     }
                     if (alarm.gradualVolumeSeconds > 0) {
-                        FeatureIconBadge(Icons.Rounded.TrendingUp, "धीरे-धीरे वॉल्यूम", MaterialTheme.colorScheme.tertiary)
+                        Icon(Icons.Rounded.TrendingUp, "फेड-इन", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp))
                     }
                     if (alarm.speakTimeTts) {
-                        FeatureIconBadge(Icons.Rounded.RecordVoiceOver, "बोलकर समय", MaterialTheme.colorScheme.secondary)
+                        Icon(Icons.Rounded.RecordVoiceOver, "बोलकर", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
                     }
                     if (alarm.flashlightEnabled) {
-                        FeatureIconBadge(Icons.Rounded.FlashOn, "फ्लैशलाइट", DawnAmber)
+                        Icon(Icons.Rounded.FlashOn, "फ्लैश", tint = DawnAmber, modifier = Modifier.size(16.dp))
                     }
                     if (alarm.snoozeEnabled) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -671,39 +615,15 @@ private fun AlarmItemCard(
             }
 
             if (hasActiveSkip) {
-                Spacer(Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp)
+                    modifier = Modifier.fillMaxWidth().padding(end = 6.dp, top = 4.dp)
                 ) {
-                    Text(
-                        text = "अगली बार का अलार्म छोड़ा गया है",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
+                    Text("अगला छोड़ा गया", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
                     TextButton(onClick = onUndoSkip) {
-                        Text("वापस चालू करें", style = MaterialTheme.typography.labelSmall)
+                        Text("चालू करें", style = MaterialTheme.typography.labelSmall)
                     }
-                }
-            }
-
-            if (alarm.isEnabled && !hasActiveSkip) {
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                    Text(
-                        text = "${alarm.ringtoneTitle} • ${TimeUtils.formatCountdownHindi(TimeUtils.computeNextTriggerMillis(alarm, nowMillis), nowMillis)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
         }
@@ -711,28 +631,16 @@ private fun AlarmItemCard(
 }
 
 @Composable
-private fun FeatureIconBadge(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    description: String,
-    tint: Color
-) {
-    Icon(
-        imageVector = icon,
-        contentDescription = description,
-        tint = tint,
-        modifier = Modifier.size(16.dp)
-    )
-}
-
-@Composable
 private fun EmptyAlarmsCard(onCreateNew: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    PremiumElevatedCard(
+        shape = RoundedCornerShape(28.dp),
+        elevation = 10.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -741,23 +649,14 @@ private fun EmptyAlarmsCard(onCreateNew: () -> Unit) {
                 contentDescription = "कोई अलार्म नहीं",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(140.dp)
+                    .size(132.dp)
                     .clip(RoundedCornerShape(24.dp))
             )
-            Text(
-                text = "अभी कोई अलार्म नहीं है",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "अपनी सुबह को व्यवस्थित करने के लिए पहला अलार्म बनाएँ।",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text("कोई अलार्म नहीं", style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = onCreateNew, modifier = Modifier.testTag("empty_create_alarm_btn")) {
                 Icon(Icons.Rounded.AlarmAdd, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("नया अलार्म बनाएँ")
+                Text("नया अलार्म")
             }
         }
     }

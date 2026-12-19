@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -31,13 +32,11 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.TimeUtils
 import com.example.ui.StopwatchState
 import com.example.ui.TimerState
+import com.example.ui.components.PremiumElevatedCard
 import com.example.ui.theme.ClockDisplayMedium
 import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusSuccess
@@ -74,23 +74,24 @@ fun TimerStopwatchScreen(
     onResetStopwatch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Timer, 1 = Stopwatch
+    var selectedTab by remember { mutableIntStateOf(0) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            item {
+            item(key = "header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (selectedTab == 0) "काउंटर टाइमर" else "स्टॉपवॉच",
+                        text = if (selectedTab == 0) "टाइमर" else "स्टॉपवॉच",
                         style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(12.dp))
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
@@ -111,122 +112,130 @@ fun TimerStopwatchScreen(
             }
 
             if (selectedTab == 0) {
-                item {
+                item(key = "timer_done") {
                     AnimatedVisibility(visible = timerState.finishedBanner) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        PremiumElevatedCard(
+                            shape = RoundedCornerShape(18.dp),
+                            isActive = true,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("टाइमर पूरा हो गया!", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                                TextButton(onClick = onDismissTimerBanner) { Text("ठीक है") }
+                                Text("टाइमर पूरा!", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                                TextButton(onClick = onDismissTimerBanner) { Text("ठीक") }
                             }
                         }
                     }
                 }
 
-                // Progress Ring
-                item {
+                item(key = "timer_ring") {
                     val progress = if (timerState.totalMs > 0) {
                         (timerState.remainingMs.toFloat() / timerState.totalMs.toFloat()).coerceIn(0f, 1f)
                     } else 0f
                     val primary = MaterialTheme.colorScheme.primary
                     val track = MaterialTheme.colorScheme.surfaceContainerHighest
 
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(230.dp)) {
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val stroke = 12.dp.toPx()
-                            drawArc(
-                                color = track,
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
-                            )
-                            drawArc(
-                                color = primary,
-                                startAngle = -90f,
-                                sweepAngle = 360f * progress,
-                                useCenter = false,
-                                style = Stroke(width = stroke, cap = StrokeCap.Round)
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = TimeUtils.formatDurationMs(timerState.remainingMs, showMillis = false),
-                                style = ClockDisplayMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = timerState.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    PremiumElevatedCard(
+                        shape = RoundedCornerShape(32.dp),
+                        elevation = 12.dp,
+                        isActive = timerState.isRunning,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(216.dp)) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val stroke = 12.dp.toPx()
+                                    drawArc(
+                                        color = track,
+                                        startAngle = 0f,
+                                        sweepAngle = 360f,
+                                        useCenter = false,
+                                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                    )
+                                    drawArc(
+                                        color = primary,
+                                        startAngle = -90f,
+                                        sweepAngle = 360f * progress,
+                                        useCenter = false,
+                                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = TimeUtils.formatDurationMs(timerState.remainingMs, showMillis = false),
+                                        style = ClockDisplayMedium,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = timerState.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                // Quick presets & minute steppers
                 if (!timerState.isRunning && !timerState.isPaused) {
-                    item {
+                    item(key = "timer_presets") {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    1 to "1 मि",
-                                    5 to "5 मि",
-                                    10 to "10 मि",
-                                    15 to "15 मि",
-                                    25 to "पोमोडोरो 25 मि",
-                                    30 to "30 मि"
-                                ).forEach { (min, label) ->
+                                listOf(1 to "1म", 5 to "5म", 10 to "10म", 15 to "15म", 25 to "25म", 30 to "30म").forEach { (min, label) ->
                                     AssistChip(
                                         onClick = { onSetTimerDuration(min * 60_000L, label) },
                                         label = { Text(label) },
+                                        shape = CircleShape,
                                         modifier = Modifier.testTag("timer_preset_$min")
                                     )
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 FilledTonalButton(
                                     onClick = {
                                         val next = (timerState.totalMs - 60_000L).coerceAtLeast(10_000L)
-                                        onSetTimerDuration(next, "कस्टम टाइमर")
-                                    }
+                                        onSetTimerDuration(next, "टाइमर")
+                                    },
+                                    shape = CircleShape
                                 ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "1 मिनट कम")
+                                    Icon(Icons.Rounded.Remove, contentDescription = "कम")
                                     Spacer(Modifier.width(4.dp))
-                                    Text("1 मि")
+                                    Text("1म")
                                 }
                                 FilledTonalButton(
                                     onClick = {
                                         val next = (timerState.totalMs + 60_000L).coerceAtMost(6 * 3600_000L)
-                                        onSetTimerDuration(next, "कस्टम टाइमर")
-                                    }
+                                        onSetTimerDuration(next, "टाइमर")
+                                    },
+                                    shape = CircleShape
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "1 मिनट जोड़ें")
+                                    Icon(Icons.Rounded.Add, contentDescription = "अधिक")
                                     Spacer(Modifier.width(4.dp))
-                                    Text("1 मि")
+                                    Text("1म")
                                 }
                             }
                         }
                     }
                 }
 
-                // Controls
-                item {
+                item(key = "timer_controls") {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (timerState.isRunning || timerState.isPaused || timerState.remainingMs != timerState.totalMs) {
                             OutlinedButton(
                                 onClick = onResetTimer,
-                                modifier = Modifier
-                                    .height(54.dp)
-                                    .testTag("timer_reset_btn")
+                                shape = CircleShape,
+                                modifier = Modifier.height(52.dp).testTag("timer_reset_btn")
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
@@ -235,32 +244,27 @@ fun TimerStopwatchScreen(
                         }
                         Button(
                             onClick = { if (timerState.isRunning) onPauseTimer() else onStartTimer() },
-                            modifier = Modifier
-                                .height(54.dp)
-                                .testTag("timer_start_pause_btn")
+                            shape = CircleShape,
+                            modifier = Modifier.height(52.dp).testTag("timer_start_pause_btn")
                         ) {
                             Icon(if (timerState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(
-                                when {
-                                    timerState.isRunning -> "रोकें"
-                                    timerState.isPaused -> "जारी रखें"
-                                    else -> "शुरू करें"
-                                }
-                            )
+                            Text(if (timerState.isRunning) "रोकें" else if (timerState.isPaused) "जारी" else "शुरू")
                         }
                     }
                 }
             } else {
-                // Stopwatch
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                item(key = "stopwatch_card") {
+                    PremiumElevatedCard(
+                        shape = RoundedCornerShape(30.dp),
+                        elevation = 12.dp,
+                        isActive = stopwatchState.isRunning,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 36.dp, horizontal = 16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp, horizontal = 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -269,12 +273,13 @@ fun TimerStopwatchScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(Modifier.height(18.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Spacer(Modifier.height(20.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (stopwatchState.elapsedMs > 0L) {
                                     OutlinedButton(
                                         onClick = onResetStopwatch,
-                                        modifier = Modifier.height(52.dp).testTag("stopwatch_reset_btn")
+                                        shape = CircleShape,
+                                        modifier = Modifier.height(50.dp).testTag("stopwatch_reset_btn")
                                     ) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))
@@ -282,7 +287,8 @@ fun TimerStopwatchScreen(
                                     }
                                     FilledTonalButton(
                                         onClick = onRecordLap,
-                                        modifier = Modifier.height(52.dp).testTag("stopwatch_lap_btn")
+                                        shape = CircleShape,
+                                        modifier = Modifier.height(50.dp).testTag("stopwatch_lap_btn")
                                     ) {
                                         Icon(Icons.Rounded.Flag, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))
@@ -291,7 +297,8 @@ fun TimerStopwatchScreen(
                                 }
                                 Button(
                                     onClick = onToggleStopwatch,
-                                    modifier = Modifier.height(52.dp).testTag("stopwatch_start_pause_btn")
+                                    shape = CircleShape,
+                                    modifier = Modifier.height(50.dp).testTag("stopwatch_start_pause_btn")
                                 ) {
                                     Icon(if (stopwatchState.isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(4.dp))
@@ -305,20 +312,26 @@ fun TimerStopwatchScreen(
                 if (stopwatchState.laps.isNotEmpty()) {
                     val fastest = stopwatchState.laps.minOf { it.lapMs }
                     val slowest = stopwatchState.laps.maxOf { it.lapMs }
-                    items(stopwatchState.laps, key = { it.index }) { lap ->
+                    items(
+                        items = stopwatchState.laps,
+                        key = { it.index },
+                        contentType = { "lap" }
+                    ) { lap ->
                         val color = when {
                             stopwatchState.laps.size < 2 -> MaterialTheme.colorScheme.onSurface
                             lap.lapMs == fastest -> StatusSuccess
                             lap.lapMs == slowest -> StatusError
                             else -> MaterialTheme.colorScheme.onSurface
                         }
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        PremiumElevatedCard(
+                            shape = RoundedCornerShape(18.dp),
+                            elevation = 5.dp,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {

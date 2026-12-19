@@ -48,6 +48,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.ui.components.backdropBlurIf
 import com.example.ui.screens.AlarmEditorScreen
 import com.example.ui.screens.AlarmsScreen
 import com.example.ui.screens.ClockBedtimeScreen
@@ -61,7 +62,7 @@ private sealed class MainTab(
     val unselectedIcon: ImageVector
 ) {
     data object Alarms : MainTab("alarms", "अलार्म", Icons.Rounded.Alarm, Icons.Outlined.Alarm)
-    data object Clock : MainTab("clock", "घड़ी/नींद", Icons.Rounded.Bedtime, Icons.Outlined.Bedtime)
+    data object Clock : MainTab("clock", "घड़ी", Icons.Rounded.Bedtime, Icons.Outlined.Bedtime)
     data object Timer : MainTab("timer", "टाइमर", Icons.Rounded.Timer, Icons.Outlined.Timer)
     data object Settings : MainTab("settings", "सेटिंग्स", Icons.Rounded.Settings, Icons.Outlined.Settings)
 
@@ -86,6 +87,7 @@ fun MainScreen(
     val navBackStack by navController.currentBackStackEntryAsState()
     val currentDest = navBackStack?.destination
     val isOnAlarmsTab = currentDest?.hierarchy?.any { it.route == MainTab.Alarms.route } == true
+    val isEditorOpen = editingAlarm != null
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
@@ -95,14 +97,19 @@ fun MainScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Main app content blurs smoothly ONLY while the glass Alarm Editor overlay is open
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .backdropBlurIf(isEditorOpen, radius = 20.dp)
+        ) {
             val useRail = maxWidth >= 700.dp
 
             Scaffold(
                 contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 floatingActionButton = {
-                    if (isOnAlarmsTab && editingAlarm == null) {
+                    if (isOnAlarmsTab && !isEditorOpen) {
                         ExtendedFloatingActionButton(
                             onClick = { viewModel.openNewAlarmEditor() },
                             containerColor = MaterialTheme.colorScheme.primary,
@@ -233,11 +240,11 @@ fun MainScreen(
             }
         }
 
-        // Full-screen Alarm Editor overlay
+        // Glassmorphic Alarm Editor overlay over frosted blurred background
         AnimatedVisibility(
-            visible = editingAlarm != null,
-            enter = slideInVertically { it / 2 } + fadeIn(),
-            exit = slideOutVertically { it / 2 } + fadeOut()
+            visible = isEditorOpen,
+            enter = slideInVertically { it / 3 } + fadeIn(),
+            exit = slideOutVertically { it / 3 } + fadeOut()
         ) {
             editingAlarm?.let { alarm ->
                 AlarmEditorScreen(

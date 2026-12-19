@@ -110,7 +110,8 @@ object NotificationHelper {
         val title = label.ifBlank { "अलार्म" }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_RING)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_alarm)
+            .setColor(0xFFFFB347.toInt())
             .setContentTitle(title)
             .setContentText("बज रहा है • $timeStr")
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -169,7 +170,8 @@ object NotificationHelper {
 
         val timeStr = TimeUtils.formatTimeInline(alarm.hour, alarm.minute, use24Hour)
         val notification = NotificationCompat.Builder(context, CHANNEL_UPCOMING)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_alarm)
+            .setColor(0xFFFFB347.toInt())
             .setContentTitle("आगामी अलार्म: $timeStr")
             .setContentText(alarm.label.ifBlank { "अलार्म जल्द ही बजेगा" })
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -195,7 +197,8 @@ object NotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_WAKEUP)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_alarm)
+            .setColor(0xFFFFB347.toInt())
             .setContentTitle("क्या आप जाग चुके हैं?")
             .setContentText("${label.ifBlank { "अलार्म" }} बंद हुए 5 मिनट हो गए हैं।")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -217,7 +220,8 @@ object NotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_TIMER)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_notification_alarm)
+            .setColor(0xFFFFB347.toInt())
             .setContentTitle("टाइमर पूरा हुआ!")
             .setContentText(label.ifBlank { "आपका निर्धारित समय समाप्त हो गया है।" })
             .setPriority(NotificationCompat.PRIORITY_HIGH)

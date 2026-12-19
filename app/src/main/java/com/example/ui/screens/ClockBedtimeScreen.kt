@@ -29,7 +29,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AlarmPreferences
 import com.example.data.TimeUtils
 import com.example.data.WorldCities
+import com.example.ui.components.GlassModalOverlay
+import com.example.ui.components.PremiumElevatedCard
+import com.example.ui.components.backdropBlurIf
 import com.example.ui.theme.ClockDisplayMedium
 import com.example.ui.theme.DawnAmber
 import com.example.ui.theme.HorizonTeal
@@ -101,34 +104,39 @@ fun ClockBedtimeScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+                .widthIn(max = 680.dp)
+                .backdropBlurIf(showCityPicker, radius = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            item(key = "title") {
                 Text(
-                    text = "घड़ी और नींद चक्र",
+                    text = "घड़ी और नींद",
                     style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold
                 )
             }
 
-            // Live Analog + Digital Clock Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+            item(key = "analog_clock") {
+                PremiumElevatedCard(
+                    shape = RoundedCornerShape(28.dp),
+                    elevation = 12.dp,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    isActive = true,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(22.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         AnalogClockCanvas(
                             hour = hour,
                             minute = minute,
                             second = second,
-                            modifier = Modifier.size(168.dp)
+                            modifier = Modifier.size(164.dp)
                         )
                         Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
@@ -151,38 +159,32 @@ fun ClockBedtimeScreen(
                         }
                         Text(
                             text = TimeUtils.formatDateHindi(liveMillis),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
 
-            // Sleep Cycle / Bedtime Calculator
-            item {
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+            item(key = "sleep_calc") {
+                PremiumElevatedCard(
+                    shape = RoundedCornerShape(26.dp),
+                    elevation = 10.dp,
+                    accentColor = HorizonTeal,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = HorizonTeal)
-                            Text("नींद कैलकुलेटर (90-मिनट चक्र)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Rounded.Bedtime, contentDescription = null, tint = HorizonTeal, modifier = Modifier.size(20.dp))
+                            Text("नींद चक्र", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "यदि आप नीचे दिए गए समय पर जागना चाहते हैं, तो किस समय सोएँ?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -197,10 +199,10 @@ fun ClockBedtimeScreen(
                                     targetWakeMinute = c.get(Calendar.MINUTE)
                                 },
                                 modifier = Modifier.testTag("bedtime_minus_btn")
-                            ) { Icon(Icons.Rounded.Remove, contentDescription = "15 मिनट कम") }
+                            ) { Icon(Icons.Rounded.Remove, contentDescription = "कम") }
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("जागने का समय", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("जागना", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
                                     text = TimeUtils.formatTimeInline(targetWakeHour, targetWakeMinute, preferences.use24HourFormat),
                                     style = MaterialTheme.typography.titleLarge,
@@ -220,11 +222,11 @@ fun ClockBedtimeScreen(
                                     targetWakeMinute = c.get(Calendar.MINUTE)
                                 },
                                 modifier = Modifier.testTag("bedtime_plus_btn")
-                            ) { Icon(Icons.Rounded.Add, contentDescription = "15 मिनट ज़्यादा") }
+                            ) { Icon(Icons.Rounded.Add, contentDescription = "अधिक") }
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        val cycleLabels = listOf("9 घंटे (6 चक्र • सर्वोत्तम)", "7.5 घंटे (5 चक्र • आदर्श)", "6 घंटे (4 चक्र)", "4.5 घंटे (3 चक्र)")
+                        val cycleLabels = listOf("9 घं • सर्वोत्तम", "7.5 घं • आदर्श", "6 घं", "4.5 घं")
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -232,14 +234,12 @@ fun ClockBedtimeScreen(
                             bedtimes.forEachIndexed { idx, (bh, bm) ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = if (idx <= 1) HorizonTeal.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = if (idx <= 1) HorizonTeal.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
-                                        .clickable {
-                                            onCreateBedtimeAlarm(bh, bm, "सोने का समय (Bedtime)")
-                                        }
+                                        .clickable { onCreateBedtimeAlarm(bh, bm, "सोने का समय") }
                                         .testTag("bedtime_slot_$idx")
                                 ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                                         Text(
                                             text = TimeUtils.formatTimeInline(bh, bm, preferences.use24HourFormat),
                                             style = MaterialTheme.typography.titleMedium,
@@ -251,21 +251,20 @@ fun ClockBedtimeScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         TextButton(
-                            onClick = { onCreateBedtimeAlarm(targetWakeHour, targetWakeMinute, "सुबह जागने का समय") },
+                            onClick = { onCreateBedtimeAlarm(targetWakeHour, targetWakeMinute, "सुबह जागना") },
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Icon(Icons.Rounded.AlarmAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("जागने का अलार्म बनाएँ")
+                            Icon(Icons.Rounded.AlarmAdd, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("अलार्म लगाएँ")
                         }
                     }
                 }
             }
 
-            // World Clocks Header
-            item {
+            item(key = "world_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -273,29 +272,32 @@ fun ClockBedtimeScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Public, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("विश्व घड़ी", style = MaterialTheme.typography.titleLarge)
+                        Text("विश्व घड़ी", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
-                        onClick = { showCityPicker = true },
-                        modifier = Modifier.testTag("add_world_city_btn")
-                    ) {
+                    OutlinedButton(onClick = { showCityPicker = true }, shape = CircleShape, modifier = Modifier.testTag("add_world_city_btn")) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("शहर जोड़ें")
+                        Text("जोड़ें")
                     }
                 }
             }
 
-            items(preferences.worldClockZoneIds, key = { it }) { zoneId ->
-                val city = WorldCities.find(zoneId)
+            items(
+                items = preferences.worldClockZoneIds,
+                key = { it },
+                contentType = { "world_city" }
+            ) { zoneId ->
+                val city = remember(zoneId) { WorldCities.find(zoneId) }
                 val (zTime, zDate, zDiff) = TimeUtils.formatZoneTime(zoneId, preferences.use24HourFormat, liveMillis)
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                PremiumElevatedCard(
+                    shape = RoundedCornerShape(20.dp),
+                    elevation = 7.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -307,7 +309,7 @@ fun ClockBedtimeScreen(
                             )
                             Text(
                                 text = "$zDate • $zDiff",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -323,30 +325,26 @@ fun ClockBedtimeScreen(
                                     onUpdateWorldZones(preferences.worldClockZoneIds.filterNot { it == zoneId })
                                 }
                             ) {
-                                Icon(
-                                    Icons.Rounded.DeleteOutline,
-                                    contentDescription = "शहर हटाएँ",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "हटाएँ", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
             }
         }
-    }
 
-    if (showCityPicker) {
-        AlertDialog(
-            onDismissRequest = { showCityPicker = false },
-            title = { Text("विश्व घड़ी शहर चुनें") },
-            text = {
+        // Frosted Glass City Picker Popup
+        if (showCityPicker) {
+            GlassModalOverlay(onDismissRequest = { showCityPicker = false }) {
+                Text("शहर चुनें", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
                 LazyColumn(modifier = Modifier.height(300.dp)) {
-                    items(WorldCities.all) { city ->
+                    items(WorldCities.all, key = { it.zoneId }) { city ->
                         val selected = city.zoneId in preferences.worldClockZoneIds
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     val next = if (selected) {
                                         preferences.worldClockZoneIds.filterNot { it == city.zoneId }
@@ -355,7 +353,7 @@ fun ClockBedtimeScreen(
                                     }
                                     onUpdateWorldZones(next)
                                 }
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(checked = selected, onCheckedChange = { checked ->
@@ -368,16 +366,17 @@ fun ClockBedtimeScreen(
                             })
                             Column {
                                 Text(city.nameHi, style = MaterialTheme.typography.bodyLarge)
-                                Text(city.countryHi, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(city.countryHi, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { showCityPicker = false }) { Text("हो गया") }
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = { showCityPicker = false }, shape = CircleShape, modifier = Modifier.align(Alignment.End)) {
+                    Text("हो गया")
+                }
             }
-        )
+        }
     }
 }
 
@@ -397,7 +396,6 @@ private fun AnalogClockCanvas(
         val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
 
-        // Outer ring
         drawCircle(
             color = outline.copy(alpha = 0.45f),
             radius = radius - 4.dp.toPx(),
@@ -405,7 +403,6 @@ private fun AnalogClockCanvas(
             style = Stroke(width = 2.dp.toPx())
         )
 
-        // Hour ticks
         for (i in 0..11) {
             val angle = (i * 30.0 - 90.0) * (PI / 180.0)
             val isCardinal = i % 3 == 0
@@ -413,59 +410,40 @@ private fun AnalogClockCanvas(
             val endR = radius - 7.dp.toPx()
             drawLine(
                 color = if (isCardinal) primary else outline,
-                start = Offset(
-                    center.x + (cos(angle) * startR).toFloat(),
-                    center.y + (sin(angle) * startR).toFloat()
-                ),
-                end = Offset(
-                    center.x + (cos(angle) * endR).toFloat(),
-                    center.y + (sin(angle) * endR).toFloat()
-                ),
+                start = Offset(center.x + (cos(angle) * startR).toFloat(), center.y + (sin(angle) * startR).toFloat()),
+                end = Offset(center.x + (cos(angle) * endR).toFloat(), center.y + (sin(angle) * endR).toFloat()),
                 strokeWidth = if (isCardinal) 3.dp.toPx() else 1.5.dp.toPx(),
                 cap = StrokeCap.Round
             )
         }
 
-        // Hour hand
         val hourAngle = (((hour % 12) + minute / 60f) * 30f - 90f) * (PI / 180.0)
         drawLine(
             color = onSurface,
             start = center,
-            end = Offset(
-                center.x + (cos(hourAngle) * radius * 0.46f).toFloat(),
-                center.y + (sin(hourAngle) * radius * 0.46f).toFloat()
-            ),
+            end = Offset(center.x + (cos(hourAngle) * radius * 0.46f).toFloat(), center.y + (sin(hourAngle) * radius * 0.46f).toFloat()),
             strokeWidth = 5.dp.toPx(),
             cap = StrokeCap.Round
         )
 
-        // Minute hand
         val minuteAngle = ((minute + second / 60f) * 6f - 90f) * (PI / 180.0)
         drawLine(
             color = onSurface.copy(alpha = 0.9f),
             start = center,
-            end = Offset(
-                center.x + (cos(minuteAngle) * radius * 0.68f).toFloat(),
-                center.y + (sin(minuteAngle) * radius * 0.68f).toFloat()
-            ),
+            end = Offset(center.x + (cos(minuteAngle) * radius * 0.68f).toFloat(), center.y + (sin(minuteAngle) * radius * 0.68f).toFloat()),
             strokeWidth = 3.5.dp.toPx(),
             cap = StrokeCap.Round
         )
 
-        // Second hand
         val secondAngle = (second * 6f - 90f) * (PI / 180.0)
         drawLine(
             color = secondary,
             start = center,
-            end = Offset(
-                center.x + (cos(secondAngle) * radius * 0.78f).toFloat(),
-                center.y + (sin(secondAngle) * radius * 0.78f).toFloat()
-            ),
+            end = Offset(center.x + (cos(secondAngle) * radius * 0.78f).toFloat(), center.y + (sin(secondAngle) * radius * 0.78f).toFloat()),
             strokeWidth = 1.8.dp.toPx(),
             cap = StrokeCap.Round
         )
 
-        // Center pivot
         drawCircle(color = primary, radius = 5.dp.toPx(), center = center)
     }
 }

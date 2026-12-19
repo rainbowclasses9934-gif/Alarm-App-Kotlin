@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PrabhatAlarm"
+rootProject.name = "CmAlarm"
 
 include(":app")

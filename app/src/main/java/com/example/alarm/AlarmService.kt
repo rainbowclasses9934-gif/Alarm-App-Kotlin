@@ -130,7 +130,7 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
     private fun acquireWakeLock() {
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PrabhatAlarm::RingWakeLock")
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CmAlarm::RingWakeLock")
                 .apply { acquire(15 * 60_000L) }
         }
     }

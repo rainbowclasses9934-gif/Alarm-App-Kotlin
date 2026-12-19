@@ -111,7 +111,7 @@ class AlarmRingingActivity : ComponentActivity(), SensorEventListener {
         val alarmId = intent.getIntExtra(AlarmConstants.EXTRA_ALARM_ID, -1)
         isPreviewState = intent.getBooleanExtra(AlarmConstants.EXTRA_IS_PREVIEW, false)
         snoozeCountState = intent.getIntExtra(AlarmConstants.EXTRA_SNOOZE_COUNT, 0)
-        val fallbackLabel = intent.getStringExtra(AlarmConstants.EXTRA_LABEL) ?: "प्रभात अलार्म"
+        val fallbackLabel = intent.getStringExtra(AlarmConstants.EXTRA_LABEL) ?: "Cm Alarm"
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -304,7 +304,7 @@ private fun AlarmRingingScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Image(
             painter = painterResource(id = R.drawable.img_dawn_bg),
-            contentDescription = "प्रभात पृष्ठभूमि",
+            contentDescription = "Cm Alarm पृष्ठभूमि",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
