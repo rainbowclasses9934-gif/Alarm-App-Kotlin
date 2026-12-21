@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Cm Alarm</string>
+    <string name="voice_alarm_tile_label">Voice Alarm</string>
     <string name="channel_alarm_ring_name">अलार्म रिंग</string>
     <string name="channel_alarm_ring_desc">सक्रिय अलार्म सूचना</string>
     <string name="channel_alarm_upcoming_name">आगामी अलार्म</string>

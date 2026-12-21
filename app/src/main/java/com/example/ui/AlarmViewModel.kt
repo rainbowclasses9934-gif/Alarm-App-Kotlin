@@ -243,6 +243,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             AlarmScheduler.cancelAlarm(getApplication(), alarm.id)
             alarmRepo.delete(alarm)
+            com.example.voice.VoiceAlarmTileService.requestTileUpdate(getApplication())
             _snackbarMessage.tryEmit("अलार्म हटाया गया")
         }
     }
@@ -251,6 +252,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             alarms.value.forEach { AlarmScheduler.cancelAlarm(getApplication(), it.id) }
             alarmRepo.deleteAll()
+            com.example.voice.VoiceAlarmTileService.requestTileUpdate(getApplication())
             _snackbarMessage.tryEmit("सभी अलार्म हटा दिए गए")
         }
     }
@@ -258,6 +260,7 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
     fun addSampleAlarms() {
         viewModelScope.launch {
             alarmRepo.addSampleAlarms()
+            com.example.voice.VoiceAlarmTileService.requestTileUpdate(getApplication())
             _snackbarMessage.tryEmit("उदाहरण अलार्म जोड़े गए")
         }
     }

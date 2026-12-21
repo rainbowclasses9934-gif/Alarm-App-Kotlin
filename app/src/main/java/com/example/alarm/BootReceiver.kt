@@ -29,6 +29,7 @@ class BootReceiver : BroadcastReceiver() {
                         .forEach { alarm ->
                             AlarmScheduler.scheduleAlarm(context, alarm, prefs.upcomingNotificationMinutes)
                         }
+                    com.example.voice.VoiceAlarmTileService.requestTileUpdate(context)
                 } finally {
                     pending.finish()
                 }

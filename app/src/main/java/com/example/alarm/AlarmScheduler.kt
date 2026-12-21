@@ -38,6 +38,7 @@ object AlarmScheduler {
                 scheduleUpcoming(context, alarm.id, upcomingAt, triggerAt)
             }
         }
+        com.example.voice.VoiceAlarmTileService.requestTileUpdate(context)
         return triggerAt
     }
 
@@ -49,6 +50,7 @@ object AlarmScheduler {
     ): Long {
         val triggerAt = System.currentTimeMillis() + (snoozeMinutes * 60_000L)
         scheduleTriggerAt(context, alarmId, triggerAt, snoozeCount = nextSnoozeCount)
+        com.example.voice.VoiceAlarmTileService.requestTileUpdate(context)
         return triggerAt
     }
 
@@ -179,6 +181,7 @@ object AlarmScheduler {
         if (pi != null) am.cancel(pi)
         cancelUpcoming(context, alarmId)
         NotificationHelper.cancel(context, NotificationHelper.NOTIF_ID_UPCOMING_BASE + alarmId)
+        com.example.voice.VoiceAlarmTileService.requestTileUpdate(context)
     }
 
     private fun cancelUpcoming(context: Context, alarmId: Int) {

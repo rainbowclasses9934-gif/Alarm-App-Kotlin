@@ -35,6 +35,7 @@ class AlarmReceiver : BroadcastReceiver() {
                                 AlarmScheduler.scheduleAlarm(context, cleaned, prefs.upcomingNotificationMinutes)
                             }
                         } finally {
+                            com.example.voice.VoiceAlarmTileService.requestTileUpdate(context)
                             pending.finish()
                         }
                     }
