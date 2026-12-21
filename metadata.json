@@ -1,6 +1,6 @@
 {
-  "name": "Cm Alarm",
-  "description": "Smart alarm clock with custom ringtones, fade-in volume, vibration patterns, wake-up challenges, sleep cycle calculator, world clock, timer, and stopwatch.",
+  "name": "CM Alarm",
+  "description": "Smart alarm clock with voice activation, Gemini-powered time parsing, custom ringtones, fade-in volume, vibration patterns, wake-up challenges, timer, and stopwatch.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

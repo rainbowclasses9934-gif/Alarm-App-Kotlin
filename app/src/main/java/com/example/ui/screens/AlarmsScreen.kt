@@ -158,7 +158,7 @@ fun AlarmsScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Cm Alarm",
+                            text = "CM Alarm",
                             style = MaterialTheme.typography.headlineLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                             fontWeight = FontWeight.Bold
@@ -178,7 +178,7 @@ fun AlarmsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Voice Alarm",
+                                contentDescription = "CM Alarm",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -199,7 +199,7 @@ fun AlarmsScreen(
                             onClick = {
                                 onPreviewAlarm(
                                     nextUpcoming?.first ?: AlarmItem(
-                                        label = "Cm Alarm",
+                                        label = "CM Alarm",
                                         dismissalMissionName = DismissalMission.MATH.name
                                     )
                                 )
@@ -239,7 +239,7 @@ fun AlarmsScreen(
                     nowMillis = nowMillis,
                     onSkipNext = { nextUpcoming?.first?.let(onSkipNext) },
                     onPreview = {
-                        onPreviewAlarm(nextUpcoming?.first ?: AlarmItem(label = "Cm Alarm"))
+                        onPreviewAlarm(nextUpcoming?.first ?: AlarmItem(label = "CM Alarm"))
                     }
                 )
             }

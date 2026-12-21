@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,12 +25,15 @@ import com.example.ui.AlarmViewModel
 import com.example.ui.MainScreen
 import com.example.ui.theme.PrabhatTheme
 import com.example.ui.theme.shouldUseDarkTheme
+import com.example.voice.SilentWakeListener
 
 class MainActivity : ComponentActivity() {
     private val viewModel: AlarmViewModel by viewModels()
+    private lateinit var silentWakeListener: SilentWakeListener
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        silentWakeListener = SilentWakeListener(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge()
         setContent {
@@ -79,9 +83,33 @@ class MainActivity : ComponentActivity() {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                    }
+                    },
+                    onPauseSilentListener = { silentWakeListener.stop() }
                 )
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        silentWakeListener.startIfEligible()
+    }
+
+    override fun onPause() {
+        silentWakeListener.stop()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        silentWakeListener.stop()
+        super.onDestroy()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        // Immediately stop silent listening if user touches, taps, or scrolls anywhere
+        if (ev?.actionMasked == MotionEvent.ACTION_DOWN) {
+            silentWakeListener.stop()
+        }
+        return super.dispatchTouchEvent(ev)
     }
 }

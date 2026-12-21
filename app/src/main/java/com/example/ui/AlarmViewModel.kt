@@ -127,20 +127,6 @@ class AlarmViewModel(application: Application) : AndroidViewModel(application) {
         _editingAlarm.value = alarm
     }
 
-    fun openAlarmEditorWithTime(hour: Int, minute: Int, label: String) {
-        val prefs = preferences.value
-        _editingAlarm.value = AlarmItem(
-            hour = hour,
-            minute = minute,
-            label = label,
-            isEnabled = true,
-            volumePercent = prefs.defaultVolumePercent,
-            gradualVolumeSeconds = prefs.defaultGradualSeconds,
-            snoozeMinutes = prefs.defaultSnoozeMinutes,
-            dismissalMissionName = prefs.defaultMission.name
-        )
-    }
-
     fun closeAlarmEditor() {
         stopRingtonePreview()
         _editingAlarm.value = null

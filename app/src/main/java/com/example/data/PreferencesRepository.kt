@@ -27,7 +27,6 @@ class PreferencesRepository(private val context: Context) {
         val DEFAULT_MISSION = stringPreferencesKey("default_mission")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val SORT_ENABLED_FIRST = booleanPreferencesKey("sort_enabled_first")
-        val WORLD_ZONES = stringPreferencesKey("world_zones")
     }
 
     val preferences: Flow<AlarmPreferences> = context.alarmPrefsDataStore.data.map { prefs ->
@@ -50,11 +49,7 @@ class PreferencesRepository(private val context: Context) {
             themeMode = runCatching {
                 ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
             }.getOrDefault(ThemeMode.DARK),
-            sortByEnabledFirst = prefs[Keys.SORT_ENABLED_FIRST] ?: false,
-            worldClockZoneIds = prefs[Keys.WORLD_ZONES]
-                ?.split(",")
-                ?.filter { it.isNotBlank() }
-                ?: listOf("Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_York", "Asia/Tokyo")
+            sortByEnabledFirst = prefs[Keys.SORT_ENABLED_FIRST] ?: false
         )
     }
 
@@ -79,11 +74,7 @@ class PreferencesRepository(private val context: Context) {
                 themeMode = runCatching {
                     ThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: ThemeMode.DARK.name)
                 }.getOrDefault(ThemeMode.DARK),
-                sortByEnabledFirst = prefs[Keys.SORT_ENABLED_FIRST] ?: false,
-                worldClockZoneIds = prefs[Keys.WORLD_ZONES]
-                    ?.split(",")
-                    ?.filter { it.isNotBlank() }
-                    ?: listOf("Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_York", "Asia/Tokyo")
+                sortByEnabledFirst = prefs[Keys.SORT_ENABLED_FIRST] ?: false
             )
             val updated = transform(current)
             prefs[Keys.USE_24_HOUR] = updated.use24HourFormat
@@ -97,7 +88,6 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.DEFAULT_MISSION] = updated.defaultMission.name
             prefs[Keys.THEME_MODE] = updated.themeMode.name
             prefs[Keys.SORT_ENABLED_FIRST] = updated.sortByEnabledFirst
-            prefs[Keys.WORLD_ZONES] = updated.worldClockZoneIds.joinToString(",")
         }
     }
 }

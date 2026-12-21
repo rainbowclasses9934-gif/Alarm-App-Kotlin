@@ -30,30 +30,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Snooze
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +76,6 @@ import com.example.ui.components.PremiumElevatedCard
 import com.example.ui.components.backdropBlurIf
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
-import com.example.voice.VoiceApiKeyStore
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -136,10 +127,6 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold
                 )
-            }
-
-            item(key = "voice_gemini_key") {
-                GeminiApiKeyCard(context = context)
             }
 
             item(key = "permissions") {
@@ -411,95 +398,6 @@ private fun PermissionStatusRow(
             TextButton(onClick = onAction) { Text(actionLabel) }
         } else {
             Text("सक्रिय", style = MaterialTheme.typography.labelMedium, color = StatusSuccess)
-        }
-    }
-}
-
-@Composable
-private fun GeminiApiKeyCard(context: Context) {
-    var apiKeyInput by remember { mutableStateOf(VoiceApiKeyStore.getApiKey(context)) }
-    var hasSavedKey by remember { mutableStateOf(VoiceApiKeyStore.hasApiKey(context)) }
-    var showKey by remember { mutableStateOf(false) }
-
-    SettingsGroupCard(title = "Voice Alarm (Gemini API)", icon = Icons.Rounded.Key) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Gemini API Key",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Surface(
-                shape = CircleShape,
-                color = if (hasSavedKey) StatusSuccess.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
-            ) {
-                Text(
-                    text = if (hasSavedKey) "Active" else "Offline Mode",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (hasSavedKey) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = apiKeyInput,
-            onValueChange = { apiKeyInput = it },
-            placeholder = { Text("AIza...") },
-            singleLine = true,
-            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-            trailingIcon = {
-                IconButton(
-                    onClick = { showKey = !showKey },
-                    modifier = Modifier.testTag("toggle_api_key_visibility")
-                ) {
-                    Icon(
-                        imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (showKey) "Hide key" else "Show key"
-                    )
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("gemini_api_key_input")
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = {
-                    val trimmed = apiKeyInput.trim()
-                    if (trimmed.isNotEmpty()) {
-                        VoiceApiKeyStore.saveApiKey(context, trimmed)
-                        hasSavedKey = true
-                    } else {
-                        VoiceApiKeyStore.clearApiKey(context)
-                        hasSavedKey = false
-                    }
-                },
-                shape = CircleShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("save_gemini_key_btn")
-            ) {
-                Text("Save Key")
-            }
-            if (hasSavedKey || apiKeyInput.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = {
-                        apiKeyInput = ""
-                        VoiceApiKeyStore.clearApiKey(context)
-                        hasSavedKey = false
-                    },
-                    shape = CircleShape,
-                    modifier = Modifier.testTag("clear_gemini_key_btn")
-                ) {
-                    Text("Clear")
-                }
-            }
         }
     }
 }

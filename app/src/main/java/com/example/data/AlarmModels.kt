@@ -143,39 +143,6 @@ data class AlarmPreferences(
     val defaultGradualSeconds: Int = 30,
     val defaultMission: DismissalMission = DismissalMission.NONE,
     val themeMode: ThemeMode = ThemeMode.DARK,
-    val sortByEnabledFirst: Boolean = false,
-    val worldClockZoneIds: List<String> = listOf(
-        "Asia/Kolkata",
-        "Asia/Dubai",
-        "Europe/London",
-        "America/New_York",
-        "Asia/Tokyo"
-    )
+    val sortByEnabledFirst: Boolean = false
 )
 
-data class WorldCityOption(
-    val zoneId: String,
-    val nameHi: String,
-    val countryHi: String
-)
-
-object WorldCities {
-    val all = listOf(
-        WorldCityOption("Asia/Kolkata", "नई दिल्ली", "भारत"),
-        WorldCityOption("Asia/Dubai", "दुबई", "यूएई"),
-        WorldCityOption("Europe/London", "लंदन", "यूके"),
-        WorldCityOption("America/New_York", "न्यूयॉर्क", "अमेरिका"),
-        WorldCityOption("America/Los_Angeles", "लॉस एंजिल्स", "अमेरिका"),
-        WorldCityOption("Asia/Tokyo", "टोक्यो", "जापान"),
-        WorldCityOption("Asia/Singapore", "सिंगापुर", "सिंगापुर"),
-        WorldCityOption("Australia/Sydney", "सिडनी", "ऑस्ट्रेलिया"),
-        WorldCityOption("Europe/Paris", "पेरिस", "फ़्रांस"),
-        WorldCityOption("Europe/Berlin", "बर्लिन", "जर्मनी"),
-        WorldCityOption("Asia/Bangkok", "बैंकॉक", "थाईलैंड"),
-        WorldCityOption("Asia/Riyadh", "रियाद", "सऊदी अरब"),
-        WorldCityOption("Asia/Kathmandu", "काठमांडू", "नेपाल"),
-        WorldCityOption("America/Toronto", "टोरंटो", "कनाडा")
-    )
-
-    fun find(zoneId: String): WorldCityOption? = all.firstOrNull { it.zoneId == zoneId }
-}
