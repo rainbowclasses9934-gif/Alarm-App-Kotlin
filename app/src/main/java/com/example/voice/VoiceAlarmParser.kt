@@ -13,6 +13,7 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -37,13 +38,14 @@ data class VoiceParseOutcome(
 
 private sealed class GeminiResult {
     data class Success(val alarm: ParsedVoiceAlarm) : GeminiResult()
-    data class Failure(val shortReason: String) : GeminiResult()
+    data class Failure(val code: Int?, val shortReason: String) : GeminiResult()
 }
 
 object VoiceAlarmParser {
 
-    private const val GEMINI_ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    private const val GEMINI_HOST = "generativelanguage.googleapis.com"
+    private const val MODEL_PRIMARY_PATH = "/v1beta/models/gemini-2.5-flash:generateContent"
+    private const val MODEL_FALLBACK_PATH = "/v1beta/models/gemini-2.0-flash:generateContent"
 
     suspend fun parse(context: Context, transcript: String): VoiceParseOutcome {
         val cleaned = transcript.trim()
@@ -56,12 +58,24 @@ object VoiceAlarmParser {
             if (!isNetworkAvailable(context)) {
                 failureReason = "No Net"
             } else {
-                when (val result = callGemini(apiKey, cleaned)) {
+                when (val primary = callGeminiModel(apiKey, cleaned, MODEL_PRIMARY_PATH)) {
                     is GeminiResult.Success -> {
-                        return VoiceParseOutcome(result.alarm, "Gemini")
+                        return VoiceParseOutcome(primary.alarm, "Gemini")
                     }
                     is GeminiResult.Failure -> {
-                        failureReason = result.shortReason
+                        // Automatic fallback from gemini-2.5-flash -> gemini-2.0-flash on HTTP 404
+                        if (primary.code == 404) {
+                            when (val fallback = callGeminiModel(apiKey, cleaned, MODEL_FALLBACK_PATH)) {
+                                is GeminiResult.Success -> {
+                                    return VoiceParseOutcome(fallback.alarm, "Gemini")
+                                }
+                                is GeminiResult.Failure -> {
+                                    failureReason = fallback.shortReason
+                                }
+                            }
+                        } else {
+                            failureReason = primary.shortReason
+                        }
                     }
                 }
             }
@@ -79,141 +93,139 @@ object VoiceAlarmParser {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private suspend fun callGemini(apiKey: String, transcript: String): GeminiResult =
-        withContext(Dispatchers.IO) {
-            val now = Date()
-            val fullDate = SimpleDateFormat("EEEE, yyyy-MM-dd", Locale.US).format(now)
-            val currentTime24 = SimpleDateFormat("HH:mm", Locale.US).format(now)
-            val currentTime12 = SimpleDateFormat("h:mm a", Locale.US).format(now)
-            val isHindiScript = containsDevanagari(transcript)
+    private suspend fun callGeminiModel(
+        apiKey: String,
+        transcript: String,
+        modelPath: String
+    ): GeminiResult = withContext(Dispatchers.IO) {
+        val now = Date()
+        val fullDate = SimpleDateFormat("EEEE, yyyy-MM-dd", Locale.US).format(now)
+        val currentTime24 = SimpleDateFormat("HH:mm", Locale.US).format(now)
+        val currentTime12 = SimpleDateFormat("h:mm a", Locale.US).format(now)
+        val isHindiScript = containsDevanagari(transcript)
 
-            val promptText = """
-                You are an expert alarm clock command parser for an Android app called CM Alarm.
-                Current device context:
-                - Date/Day: $fullDate
-                - Time (24h): $currentTime24
-                - Time (12h): $currentTime12
+        val promptText = """
+            You are an expert alarm clock command parser for an Android app called CM Alarm.
+            Current device context:
+            - Date/Day: $fullDate
+            - Time (24h): $currentTime24
+            - Time (12h): $currentTime12
 
-                Task: Parse the user's spoken command in Hindi, English, or Hinglish into a strict JSON object with ONLY these keys:
-                - "hour": integer 0..23
-                - "minute": integer 0..59
-                - "label": short descriptive alarm label in the same language (e.g., "ट्रेन", "दवाई", "Gym", "Meeting", "Morning Alarm")
-                - "lang": "hi" if the user spoke Hindi (Devanagari) or mainly Hindi/Hinglish, else "en"
+            Task: Parse the user's spoken command in Hindi, English, or Hinglish into a strict JSON object with ONLY these keys:
+            - "hour": integer 0..23
+            - "minute": integer 0..59
+            - "label": short descriptive alarm label in the same language (e.g., "ट्रेन", "दवाई", "Gym", "Meeting", "Morning Alarm")
+            - "lang": "hi" if the user spoke Hindi (Devanagari) or mainly Hindi/Hinglish, else "en"
 
-                Rules:
-                - Solve complex relative math accurately! Examples:
-                  * "सुबह 7:15 की ट्रेन से आधे घंटे पहले जगा देना" -> {"hour":6,"minute":45,"label":"ट्रेन","lang":"hi"}
-                  * "10 baje se 20 minute pehle meeting" -> {"hour":9,"minute":40,"label":"Meeting","lang":"hi"}
-                  * "20 मिनट बाद जगा देना" -> add 20 minutes to $currentTime24
-                  * "in 1 hour 15 minutes" -> add 75 minutes to $currentTime24
-                  * "सुबह 6 बजे" -> {"hour":6,"minute":0,"label":"सुबह का अलार्म","lang":"hi"}
-                  * "रात 11:30 पर" -> {"hour":23,"minute":30,"label":"रात का अलार्म","lang":"hi"}
-                - Return ONLY valid raw JSON matching {"hour":0,"minute":0,"label":"","lang":"hi"}. No markdown.
+            Rules:
+            - Solve complex relative math accurately! Examples:
+              * "सुबह 7:15 की ट्रेन से आधे घंटे पहले जगा देना" -> {"hour":6,"minute":45,"label":"ट्रेन","lang":"hi"}
+              * "10 baje se 20 minute pehle meeting" -> {"hour":9,"minute":40,"label":"Meeting","lang":"hi"}
+              * "20 मिनट बाद जगा देना" -> add 20 minutes to $currentTime24
+              * "in 1 hour 15 minutes" -> add 75 minutes to $currentTime24
+              * "सुबह 6 बजे" -> {"hour":6,"minute":0,"label":"सुबह का अलार्म","lang":"hi"}
+              * "रात 11:30 पर" -> {"hour":23,"minute":30,"label":"रात का अलार्म","lang":"hi"}
+            - Return ONLY valid raw JSON matching {"hour":0,"minute":0,"label":"","lang":"hi"}. No markdown.
 
-                User command: "$transcript"
-            """.trimIndent()
+            User command: "$transcript"
+        """.trimIndent()
 
-            val payload = JSONObject().apply {
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("parts", JSONArray().put(JSONObject().put("text", promptText)))
-                }))
-                put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.0)
-                    put("responseMimeType", "application/json")
-                })
-            }
-
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(GEMINI_ENDPOINT).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 7000
-                    readTimeout = 9000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                    setRequestProperty("x-goog-api-key", apiKey)
-                }
-
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(payload.toString())
-                }
-
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    val errBody = runCatching {
-                        conn.errorStream?.let { stream ->
-                            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-                        }
-                    }.getOrNull().orEmpty()
-                    val shortStatus = runCatching {
-                        JSONObject(errBody).optJSONObject("error")?.optString("status")
-                    }.getOrNull().orEmpty()
-                    val reason = if (shortStatus.isNotBlank() && shortStatus.length <= 18) {
-                        "API $code"
-                    } else {
-                        "API $code"
-                    }
-                    return@withContext GeminiResult.Failure(reason)
-                }
-
-                val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
-                    it.readText()
-                }
-                val root = JSONObject(responseText)
-                val text = root
-                    .optJSONArray("candidates")
-                    ?.optJSONObject(0)
-                    ?.optJSONObject("content")
-                    ?.optJSONArray("parts")
-                    ?.optJSONObject(0)
-                    ?.optString("text")
-                    ?.trim()
-                    ?: return@withContext GeminiResult.Failure("Empty Resp")
-
-                val jsonClean = text
-                    .removePrefix("```json")
-                    .removePrefix("```")
-                    .removeSuffix("```")
-                    .trim()
-                val parsed = JSONObject(jsonClean)
-                if (!parsed.has("hour") || !parsed.has("minute")) {
-                    return@withContext GeminiResult.Failure("Bad JSON")
-                }
-                val hour = parsed.getInt("hour").coerceIn(0, 23)
-                val minute = parsed.getInt("minute").coerceIn(0, 59)
-                val lang = parsed.optString("lang", if (isHindiScript) "hi" else "en").let {
-                    if (it == "hi" || isHindiScript) "hi" else "en"
-                }
-                val label = parsed.optString("label", "").trim().ifBlank {
-                    if (lang == "hi") "अलार्म" else "CM Alarm"
-                }
-                GeminiResult.Success(
-                    ParsedVoiceAlarm(
-                        hour = hour,
-                        minute = minute,
-                        label = label,
-                        language = lang,
-                        source = ParseSource.GEMINI,
-                        badgeText = "Gemini"
-                    )
-                )
-            } catch (_: SocketTimeoutException) {
-                GeminiResult.Failure("Timeout")
-            } catch (_: UnknownHostException) {
-                GeminiResult.Failure("No DNS")
-            } catch (e: Exception) {
-                GeminiResult.Failure(e.javaClass.simpleName.take(12).ifBlank { "API Err" })
-            } finally {
-                conn?.disconnect()
-            }
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("parts", JSONArray().put(JSONObject().put("text", promptText)))
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.0)
+                put("responseMimeType", "application/json")
+            })
         }
 
+        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
+        val endpointUrl = "https://$GEMINI_HOST$modelPath?key=$encodedKey"
+
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 7000
+                readTimeout = 9000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                writer.write(payload.toString())
+            }
+
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                // Consume error stream cleanly so the connection can be released properly
+                runCatching {
+                    conn.errorStream?.let { stream ->
+                        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+                    }
+                }
+                return@withContext GeminiResult.Failure(code, "API $code")
+            }
+
+            val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
+                it.readText()
+            }
+            val root = JSONObject(responseText)
+            val text = root
+                .optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?.optJSONObject(0)
+                ?.optString("text")
+                ?.trim()
+                ?: return@withContext GeminiResult.Failure(null, "Empty Resp")
+
+            val jsonClean = text
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val parsed = JSONObject(jsonClean)
+            if (!parsed.has("hour") || !parsed.has("minute")) {
+                return@withContext GeminiResult.Failure(null, "Bad JSON")
+            }
+            val hour = parsed.getInt("hour").coerceIn(0, 23)
+            val minute = parsed.getInt("minute").coerceIn(0, 59)
+            val lang = parsed.optString("lang", if (isHindiScript) "hi" else "en").let {
+                if (it == "hi" || isHindiScript) "hi" else "en"
+            }
+            val label = parsed.optString("label", "").trim().ifBlank {
+                if (lang == "hi") "अलार्म" else "CM Alarm"
+            }
+            GeminiResult.Success(
+                ParsedVoiceAlarm(
+                    hour = hour,
+                    minute = minute,
+                    label = label,
+                    language = lang,
+                    source = ParseSource.GEMINI,
+                    badgeText = "Gemini"
+                )
+            )
+        } catch (_: SocketTimeoutException) {
+            GeminiResult.Failure(null, "Timeout")
+        } catch (_: UnknownHostException) {
+            GeminiResult.Failure(null, "No DNS")
+        } catch (e: Exception) {
+            GeminiResult.Failure(null, e.javaClass.simpleName.take(12).ifBlank { "API Err" })
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /**
-     * Offline regex fallback supporting English + common Hindi/Hinglish absolute times,
-     * basic "before/after" offset math, and relative durations from current device time.
+     * Offline regex fallback supporting English + Hindi/Hinglish absolute times,
+     * Hindi number words, "before/after" offset math, and relative durations.
      */
     fun parseOffline(raw: String, nowMillis: Long = System.currentTimeMillis()): ParsedVoiceAlarm? {
-        val text = convertDevanagariDigits(raw.trim())
+        val text = normalizeHindiNumbers(convertDevanagariDigits(raw.trim()))
         val lower = text.lowercase(Locale.ROOT)
         val lang = if (containsDevanagari(raw)) "hi" else "en"
         val defaultLabel = if (lang == "hi") "अलार्म" else "CM Alarm"
@@ -226,7 +238,7 @@ object VoiceAlarmParser {
             lower.contains("shaam") || lower.contains("sham") || lower.contains("raat") || lower.contains("dopahar") ||
             text.contains("शाम") || text.contains("रात") || text.contains("दोपहर")
 
-        // 0. Simple offline "X before Y" (e.g. "7:15 से आधे घंटे पहले", "7:15 se 30 minute pehle")
+        // 0. Offline "X before Y" (e.g. "सुबह 7:15 की ट्रेन से आधे घंटे पहले", "7:15 se 30 minute pehle")
         val hasBefore = text.contains("पहले") || lower.contains("pehle") || lower.contains("before")
         if (hasBefore) {
             val anchor = Regex("""(\d{1,2})[:.](\d{2})""").find(lower)
@@ -261,7 +273,10 @@ object VoiceAlarmParser {
             }
         }
 
-        // 1. Half-hour relative ("half an hour", "aadha ghanta", "आधे घंटे बाद", "आधा घंटा")
+        // 1. Half-hour / 1.5-hour relative (EN + HI + Hinglish)
+        if (text.contains("डेढ़ घंट") || lower.contains("dedh ghant")) {
+            return addRelative(nowMillis, 1, 30, defaultLabel, lang)
+        }
         if (lower.contains("half an hour") || lower.contains("half hour") ||
             lower.contains("aadha ghanta") || lower.contains("aadhe ghante") ||
             text.contains("आधा घंटा") || text.contains("आधे घंटे")
@@ -275,7 +290,8 @@ object VoiceAlarmParser {
             RegexOption.IGNORE_CASE
         )
         val relIndicator = lower.contains("in ") || lower.contains("after ") ||
-            lower.contains("baad") || text.contains("बाद") || lower.contains("later")
+            lower.contains("baad") || text.contains("बाद") || lower.contains("later") ||
+            text.contains("जगा दो") || text.contains("जगा देना")
         if (relIndicator) {
             relHourMinRegex.find(lower)?.let { match ->
                 val h = match.groupValues[1].toIntOrNull() ?: 0
@@ -311,19 +327,33 @@ object VoiceAlarmParser {
             return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
         }
 
-        // 4. Simple hour + AM/PM/baje/बजे
+        // 4. Hindi "बजकर N मिनट" (e.g. "सुबह 6 बजकर 45 मिनट")
+        Regex("""(\d{1,2})\s*बजकर\s*(\d{1,2})\s*(?:मिनट)?""").find(text)?.let { match ->
+            var hour = match.groupValues[1].toIntOrNull() ?: return@let
+            val minute = match.groupValues[2].toIntOrNull() ?: return@let
+            if (hour in 0..23 && minute in 0..59) {
+                hour = applyMeridiem(hour, "", isMorningHint, isEveningHint)
+                return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
+            }
+        }
+
+        // 5. Simple hour + AM/PM/baje/बजे (including "सुबह 8 बजे का अलार्म")
         val simpleHour = Regex("""\b(\d{1,2})\s*(am|pm|a\.m\.?|p\.m\.?|o'clock|baje|बजे)\b""", RegexOption.IGNORE_CASE)
         simpleHour.find(lower)?.let { match ->
             var hour = match.groupValues[1].toIntOrNull() ?: return@let
             if (hour !in 0..23) return@let
             val suffix = match.groupValues[2].lowercase(Locale.ROOT)
             hour = applyMeridiem(hour, suffix, isMorningHint, isEveningHint)
-            return ParsedVoiceAlarm(hour, 0, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
+            val minute = if (text.contains("साढ़े") || lower.contains("sadhe") || lower.contains("saadhe")) 30
+            else if (text.contains("सवा") || lower.contains("sawa")) 15
+            else 0
+            return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
         }
 
         Regex("""(\d{1,2})(?:\s+(\d{1,2}))?\s*बजे""").find(text)?.let { match ->
             var hour = match.groupValues[1].toIntOrNull() ?: return@let
-            val minute = match.groupValues.getOrNull(2)?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
+            val minute = match.groupValues.getOrNull(2)?.toIntOrNull()?.takeIf { it in 0..59 }
+                ?: if (text.contains("साढ़े")) 30 else if (text.contains("सवा")) 15 else 0
             if (hour in 0..23) {
                 hour = applyMeridiem(hour, "", isMorningHint, isEveningHint)
                 return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
@@ -365,5 +395,20 @@ object VoiceAlarmParser {
         for (ch in input) {
             if (ch in '०'..'९') append(('0' + (ch - '०'))) else append(ch)
         }
+    }
+
+    private fun normalizeHindiNumbers(input: String): String {
+        val replacements = listOf(
+            "ग्यारह" to "11", "बारह" to "12", "दस" to "10",
+            "एक" to "1", "दो" to "2", "तीन" to "3", "चार" to "4",
+            "पांच" to "5", "पाँच" to "5", "छह" to "6", "छः" to "6",
+            "सात" to "7", "आठ" to "8", "नौ" to "9",
+            "बीस" to "20", "पच्चीस" to "25", "तीस" to "30", "पंद्रह" to "15"
+        )
+        var out = input
+        replacements.forEach { (hi, num) ->
+            out = out.replace(hi, num)
+        }
+        return out
     }
 }

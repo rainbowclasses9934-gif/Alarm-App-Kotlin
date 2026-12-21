@@ -5,14 +5,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Stop
@@ -40,6 +47,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -57,7 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -65,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -75,7 +84,9 @@ import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusWarning
 import com.example.voice.AudioBeepSuppressor
 import com.example.voice.VoiceAlarmActivity
+import com.example.voice.VoiceAlarmParser
 import com.example.voice.VoiceApiKeyStore
+import com.example.voice.VoiceRecognizerIntents
 
 @Composable
 fun SmartScreen(
@@ -90,7 +101,7 @@ fun SmartScreen(
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "smart_header") {
                 Row(
@@ -148,12 +159,12 @@ fun SmartScreen(
                 }
             }
 
-            // 1. Moved Gemini API Card (Top of Smart screen)
+            // 1. Expandable Gemini API Accordion Card (starts collapsed)
             item(key = "gemini_api_card") {
                 SmartGeminiApiKeyCard()
             }
 
-            // 2. Wake-Up Phrase Card (Directly below Gemini API Card)
+            // 2. Expandable Wake-Up Phrase Accordion Card (starts collapsed, toggle stays directly on header)
             item(key = "wake_phrase_card") {
                 WakePhraseCard(onPauseSilentListener = onPauseSilentListener)
             }
@@ -162,45 +173,80 @@ fun SmartScreen(
 }
 
 @Composable
-private fun SmartCardContainer(
+private fun AccordionSmartCard(
     title: String,
     icon: ImageVector,
-    badge: @Composable (() -> Unit)? = null,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    headerTestTag: String,
+    trailingControl: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "chevron_rot"
+    )
+
     PremiumElevatedCard(
-        shape = RoundedCornerShape(24.dp),
-        elevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(22.dp),
+        elevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Compact single-row header — tapping anywhere expands/collapses
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 60.dp)
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag(headerTestTag),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(21.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                if (badge != null) badge()
+                )
+                trailingControl()
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "छोटा करें" else "खोलें",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .rotate(chevronRotation)
+                )
             }
-            Spacer(Modifier.height(12.dp))
-            content()
+
+            if (expanded) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Column(modifier = Modifier.padding(16.dp)) {
+                    content()
+                }
+            }
         }
     }
 }
@@ -208,15 +254,19 @@ private fun SmartCardContainer(
 @Composable
 private fun SmartGeminiApiKeyCard() {
     val context = LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
     var apiKeyInput by remember { mutableStateOf(VoiceApiKeyStore.getApiKey(context)) }
     var hasSavedKey by remember { mutableStateOf(VoiceApiKeyStore.hasApiKey(context)) }
     var showKey by remember { mutableStateOf(false) }
     var savedStatus by remember { mutableStateOf<String?>(null) }
 
-    SmartCardContainer(
+    AccordionSmartCard(
         title = "CM Alarm (Gemini API)",
         icon = Icons.Rounded.Key,
-        badge = {
+        expanded = expanded,
+        onToggleExpand = { expanded = !expanded },
+        headerTestTag = "gemini_card_header",
+        trailingControl = {
             Surface(
                 shape = CircleShape,
                 color = if (hasSavedKey) StatusSuccess.copy(alpha = 0.14f)
@@ -340,6 +390,7 @@ private fun WakePhraseCard(
     val view = LocalView.current
     val beepSuppressor = remember { AudioBeepSuppressor(context) }
 
+    var expanded by remember { mutableStateOf(false) }
     var isEnabled by remember { mutableStateOf(VoiceApiKeyStore.isWakePhraseEnabled(context)) }
     var phraseInput by remember { mutableStateOf(VoiceApiKeyStore.getWakePhrase(context)) }
     var savedPhrase by remember { mutableStateOf(VoiceApiKeyStore.getWakePhrase(context)) }
@@ -360,7 +411,7 @@ private fun WakePhraseCard(
         isRecording = false
     }
 
-    fun startPhraseRecording() {
+    fun startPhraseRecording(offlineLanguage: String = "hi-IN", hasRetriedEn: Boolean = false) {
         onPauseSilentListener()
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             statusMessage = "Speech सेवा उपलब्ध नहीं है"
@@ -368,10 +419,11 @@ private fun WakePhraseCard(
             return
         }
         stopPhraseRecording()
+        val isOnline = VoiceAlarmParser.isNetworkAvailable(context)
         val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
         recognizerRef = recognizer
         isRecording = true
-        statusMessage = "बोलिए… (जैसे: Hello CM Alarm)"
+        statusMessage = if (isOnline) "बोलिए… (जैसे: Hello CM Alarm)" else "बोलिए… (Offline)"
         statusIsWarning = false
 
         recognizer.setRecognitionListener(object : RecognitionListener {
@@ -391,6 +443,10 @@ private fun WakePhraseCard(
             }
 
             override fun onError(error: Int) {
+                if (!isOnline && !hasRetriedEn && VoiceRecognizerIntents.shouldRetryOfflineWithEnglish(error)) {
+                    startPhraseRecording(offlineLanguage = "en-IN", hasRetriedEn = true)
+                    return
+                }
                 stopPhraseRecording()
                 statusMessage = "आवाज़ समझ नहीं आई, फिर से बोलें"
                 statusIsWarning = true
@@ -429,15 +485,12 @@ private fun WakePhraseCard(
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
-            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("en-IN", "hi-IN", "en-US"))
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
-        }
+        val intent = VoiceRecognizerIntents.build(
+            isOnline = isOnline,
+            offlineLanguage = offlineLanguage,
+            silenceLengthMs = 2000L,
+            maxResults = 1
+        )
         beepSuppressor.mute()
         runCatching { recognizer.startListening(intent) }.onFailure {
             stopPhraseRecording()
@@ -479,10 +532,14 @@ private fun WakePhraseCard(
         }
     }
 
-    SmartCardContainer(
+    AccordionSmartCard(
         title = "Wake-Up Phrase (वॉइस एक्टिवेशन)",
         icon = Icons.Rounded.RecordVoiceOver,
-        badge = {
+        expanded = expanded,
+        onToggleExpand = { expanded = !expanded },
+        headerTestTag = "wake_phrase_card_header",
+        trailingControl = {
+            // Directly accessible ON/OFF switch on the collapsed header row
             GlowingToggleSwitch(
                 checked = isEnabled,
                 onCheckedChange = { checked ->

@@ -8,15 +8,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.HapticFeedbackConstants
 import androidx.core.content.ContextCompat
 
 /**
  * Silently listens for the saved wake phrase for up to 15 seconds when MainActivity resumes.
- * Suppresses Android's SpeechRecognizer start/stop beep sound and cancels immediately
- * on any screen touch/scroll, pause, or 15-second timeout.
+ * - Online: dual-locale hi-IN + en-IN recognition so English outputs Latin and Hindi outputs Devanagari.
+ * - Offline: EXTRA_PREFER_OFFLINE = true starting with hi-IN, silently retrying en-IN if unavailable.
+ * - Suppresses Android's SpeechRecognizer start/stop beep sound and cancels immediately
+ *   on any screen touch/scroll, pause, or 15-second timeout.
  */
 class SilentWakeListener(private val activity: Activity) {
 
@@ -27,6 +28,8 @@ class SilentWakeListener(private val activity: Activity) {
     private var isActive = false
     private var hasTriggered = false
     private var windowDeadlineMs = 0L
+    private var offlineLang = "hi-IN"
+    private var hasRetriedOfflineEnglish = false
 
     private val timeoutRunnable = Runnable { stop() }
 
@@ -52,6 +55,8 @@ class SilentWakeListener(private val activity: Activity) {
 
         isActive = true
         hasTriggered = false
+        offlineLang = "hi-IN"
+        hasRetriedOfflineEnglish = false
         windowDeadlineMs = System.currentTimeMillis() + LISTEN_WINDOW_MS
         handler.removeCallbacks(timeoutRunnable)
         handler.postDelayed(timeoutRunnable, LISTEN_WINDOW_MS)
@@ -78,6 +83,7 @@ class SilentWakeListener(private val activity: Activity) {
         destroyRecognizer()
 
         val savedPhrase = VoiceApiKeyStore.getWakePhrase(activity)
+        val isOnline = VoiceAlarmParser.isNetworkAvailable(activity)
         val recognizer = SpeechRecognizer.createSpeechRecognizer(activity)
         speechRecognizer = recognizer
 
@@ -92,7 +98,6 @@ class SilentWakeListener(private val activity: Activity) {
             override fun onBufferReceived(buffer: ByteArray?) = Unit
 
             override fun onEndOfSpeech() {
-                // Suppress the stop chime right as speech ends
                 if (isActive) beepSuppressor.mute()
             }
 
@@ -102,6 +107,15 @@ class SilentWakeListener(private val activity: Activity) {
                     return
                 }
                 beepSuppressor.restore()
+
+                // Offline hi-IN pack missing/unavailable -> silently retry en-IN offline
+                if (!isOnline && !hasRetriedOfflineEnglish && VoiceRecognizerIntents.shouldRetryOfflineWithEnglish(error)) {
+                    hasRetriedOfflineEnglish = true
+                    offlineLang = "en-IN"
+                    handler.postDelayed(restartRunnable, 120L)
+                    return
+                }
+
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
@@ -143,16 +157,12 @@ class SilentWakeListener(private val activity: Activity) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
-            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("en-IN", "hi-IN", "en-US"))
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-        }
+        val intent = VoiceRecognizerIntents.build(
+            isOnline = isOnline,
+            offlineLanguage = offlineLang,
+            silenceLengthMs = 1500L,
+            maxResults = 3
+        )
 
         beepSuppressor.mute()
         runCatching {
@@ -167,7 +177,7 @@ class SilentWakeListener(private val activity: Activity) {
         hasTriggered = true
         stop()
 
-        // Crisp haptic confirmation when the wake phrase opens the CM orb
+        // Crisp haptic pulse when the wake phrase opens the CM orb
         activity.window.decorView.performHapticFeedback(
             HapticFeedbackConstants.VIRTUAL_KEY,
             HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING

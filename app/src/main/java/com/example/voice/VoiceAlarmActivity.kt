@@ -1,7 +1,6 @@
 package com.example.voice
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
 import android.os.Build
@@ -9,10 +8,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -22,55 +21,59 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.alarm.AlarmScheduler
 import com.example.data.AlarmCategory
@@ -85,6 +88,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 private sealed class VoiceUiState {
@@ -107,6 +111,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var autoCloseJob: Job? = null
     private var speechDetected = false
     private var isFinishingFlow = false
+    private var hasRetriedOfflineEnglish = false
 
     private var uiState by mutableStateOf<VoiceUiState>(VoiceUiState.Listening())
     private var rmsLevel by mutableFloatStateOf(0f) // Normalized 0f..1f
@@ -126,7 +131,8 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         beepSuppressor = AudioBeepSuppressor(this)
-        configureClearTransparentWindow()
+        setFinishOnTouchOutside(false)
+        configureFloatingPassThroughWindow()
 
         tts = TextToSpeech(this, this)
 
@@ -138,11 +144,13 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 onOrbClick = {
                     when (uiState) {
                         is VoiceUiState.Listening -> finishSmoothly()
-                        is VoiceUiState.Error -> startOrRequestPermission()
+                        is VoiceUiState.Error -> {
+                            hasRetriedOfflineEnglish = false
+                            startOrRequestPermission()
+                        }
                         else -> Unit
                     }
-                },
-                onBackdropClick = { finishSmoothly() }
+                }
             )
         }
 
@@ -150,25 +158,58 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     /**
-     * 100% clear transparent window — NO background dim and NO blur,
-     * leaving the underlying screen completely untouched and crystal clear.
+     * True edge-to-edge transparent floating overlay window that tightly wraps
+     * only the pill + 3D CM orb so outside touches pass cleanly through to the
+     * underlying screen/apps and top/bottom system bars remain 100% transparent.
      */
-    private fun configureClearTransparentWindow() {
+    private fun configureFloatingPassThroughWindow() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
+        @Suppress("DEPRECATION")
+        window.statusBarColor = AndroidColor.TRANSPARENT
+        @Suppress("DEPRECATION")
+        window.navigationBarColor = AndroidColor.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        // Remove any dim or blur completely
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { window.setBackgroundBlurRadius(0) }
+        }
+
+        // Tightly wrap the floating orb + pill at bottom center so all touches outside pass through
+        window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+        window.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+
+        val extraBottomPx = (24f * resources.displayMetrics.density).toInt()
         window.attributes = window.attributes.apply {
             dimAmount = 0f
+            y = extraBottomPx
+            flags = (flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 flags = flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                 blurBehindRadius = 0
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { window.setBackgroundBlurRadius(0) }
+
+        // Float gracefully above the system navigation bar without adding any solid bar
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
+            val navBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            val lp = window.attributes
+            val desiredY = navBarBottom + extraBottomPx
+            if (lp.y != desiredY) {
+                lp.y = desiredY
+                window.attributes = lp
+            }
+            insets
         }
     }
 
@@ -178,20 +219,22 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            startVoiceListening()
+            hasRetriedOfflineEnglish = false
+            startVoiceListening(offlineLanguage = "hi-IN")
         } else {
             uiState = VoiceUiState.RequestingPermission
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
-    private fun startVoiceListening() {
+    private fun startVoiceListening(offlineLanguage: String = "hi-IN") {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             uiState = VoiceUiState.Error("Speech service unavailable")
             scheduleAutoClose(2000L)
             return
         }
 
+        val isOnline = VoiceAlarmParser.isNetworkAvailable(this)
         speechDetected = false
         uiState = VoiceUiState.Listening("")
         resetSilenceTimeout()
@@ -203,7 +246,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 // Restore system notification volume right after the beep window passes
                 mainHandler.postDelayed({ beepSuppressor.restore() }, 180L)
-                // Crisp haptic vibration right when microphone starts listening
+                // Crisp haptic pulse right when microphone starts listening
                 window.decorView.performHapticFeedback(
                     HapticFeedbackConstants.VIRTUAL_KEY,
                     HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
@@ -216,7 +259,6 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             }
 
             override fun onRmsChanged(rmsdB: Float) {
-                // Smoothly normalize typical SpeechRecognizer -2..10 dB range into 0..1
                 val normalized = ((rmsdB + 2f) / 10f).coerceIn(0f, 1f)
                 rmsLevel = normalized
             }
@@ -232,6 +274,16 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 rmsLevel = 0f
                 beepSuppressor.restore()
                 if (isFinishingFlow) return
+
+                // If offline hi-IN pack is missing/unavailable, silently retry en-IN offline
+                if (!isOnline && !hasRetriedOfflineEnglish && VoiceRecognizerIntents.shouldRetryOfflineWithEnglish(error)) {
+                    hasRetriedOfflineEnglish = true
+                    mainHandler.postDelayed({
+                        if (!isFinishingFlow) startVoiceListening(offlineLanguage = "en-IN")
+                    }, 120L)
+                    return
+                }
+
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
@@ -281,17 +333,14 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        // Supports Hindi, English & Hinglish with extended 2.5s silence thresholds for natural math commands
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
-            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("en-IN", "hi-IN", "en-US"))
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
-        }
+        // Online: dual-locale hi-IN + en-IN; Offline: EXTRA_PREFER_OFFLINE with hi-IN -> en-IN fallback
+        // Silence window fixed at 2500L ms so long multi-clause sentences aren't cut off early.
+        val intent = VoiceRecognizerIntents.build(
+            isOnline = isOnline,
+            offlineLanguage = offlineLanguage,
+            silenceLengthMs = 2500L,
+            maxResults = 1
+        )
         beepSuppressor.mute()
         runCatching { recognizer.startListening(intent) }.onFailure {
             beepSuppressor.restore()
@@ -303,7 +352,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun resetSilenceTimeout() {
         silenceTimerJob?.cancel()
         silenceTimerJob = lifecycleScope.launch {
-            delay(5500L)
+            delay(6000L)
             if (!speechDetected && !isFinishingFlow) {
                 destroyRecognizer()
                 finishSmoothly()
@@ -385,14 +434,17 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    /**
+     * Natural Hindi pill text including "का" (e.g. "सुबह 8 बजे का अलार्म सेट हुआ").
+     */
     private fun formatHindiDisplayTime(hour24: Int, minute: Int): String {
         val period = hindiTimeOfDay(hour24)
         val hour12 = if (hour24 % 12 == 0) 12 else hour24 % 12
         val minPadded = minute.toString().padStart(2, '0')
         return if (minute == 0) {
-            "$period $hour12 बजे अलार्म सेट हुआ"
+            "$period $hour12 बजे का अलार्म सेट हुआ"
         } else {
-            "$period $hour12:$minPadded अलार्म सेट हुआ"
+            "$period $hour12:$minPadded का अलार्म सेट हुआ"
         }
     }
 
@@ -433,17 +485,12 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             engine.setSpeechRate(0.95f)
             engine.setPitch(0.95f)
             engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "cm_voice_confirm")
-            // Safety fallback in case TTS callback never fires
             scheduleAutoClose(5200L)
         } else {
             scheduleAutoClose(2200L)
         }
     }
 
-    /**
-     * Queries available TTS voices to choose a crisp, natural-sounding male voice
-     * for hi-IN / en-IN (preferring Google network male voices when installed).
-     */
     private fun selectPreferredMaleVoice(engine: TextToSpeech, langCode: String) {
         runCatching {
             val voices = engine.voices ?: return@runCatching
@@ -453,7 +500,6 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 listOf("en-in-x-ene-network", "en-in-x-end-network", "en-in-x-ene-local", "en-in-x-end-local")
             }
 
-            // 1. Exact priority match against Google male voices
             for (name in preferredNames) {
                 val exact = voices.firstOrNull { it.name.equals(name, ignoreCase = true) }
                 if (exact != null) {
@@ -462,14 +508,13 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 }
             }
 
-            // 2. Fallback heuristic: matching locale + male name tokens
             val matchingLocale = voices.filter { voice ->
                 voice.locale.language.equals(langCode, ignoreCase = true)
             }
             val maleCandidate = matchingLocale
                 .filter { voice ->
                     val n = voice.name.lowercase(Locale.ROOT)
-                    n.contains("male") && !n.contains("female") ||
+                    (n.contains("male") && !n.contains("female")) ||
                         n.contains("m0") || n.contains("-hie-") || n.contains("-hid-") ||
                         n.contains("-ene-") || n.contains("-end-")
                 }
@@ -536,36 +581,39 @@ private fun VoiceOrbOverlay(
     state: VoiceUiState,
     rmsLevel: Float,
     overlayAlpha: Float,
-    onOrbClick: () -> Unit,
-    onBackdropClick: () -> Unit
+    onOrbClick: () -> Unit
 ) {
     val smoothedAlpha by animateFloatAsState(
         targetValue = overlayAlpha,
         animationSpec = tween(180),
         label = "overlay_fade"
     )
-    // Smooth RMS strictly for internal liquid wave amplitude (orb itself never scales/moves)
     val smoothRms by animateFloatAsState(
         targetValue = when (state) {
             is VoiceUiState.Listening -> rmsLevel
-            is VoiceUiState.Processing -> 0.45f
-            is VoiceUiState.Success -> 0.22f
+            is VoiceUiState.Processing -> 0.55f
+            is VoiceUiState.Success -> 0.25f
             else -> 0f
         },
         animationSpec = tween(durationMillis = 120, easing = LinearEasing),
-        label = "liquid_rms"
+        label = "fluid_rms"
     )
 
-    val waveTransition = rememberInfiniteTransition(label = "liquid_phase")
-    val wavePhase by waveTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "wave_phase"
-    )
+    // Continuous phase accumulator so fluid swirl speeds up smoothly when speaking without jumping
+    var fluidPhase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    val speed = 0.85f + (smoothRms * 2.6f)
+                    fluidPhase = (fluidPhase + dt * speed) % (200f * PI.toFloat())
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
 
     val pillText = when (state) {
         VoiceUiState.RequestingPermission -> "Allow microphone…"
@@ -575,169 +623,232 @@ private fun VoiceOrbOverlay(
         is VoiceUiState.Error -> state.message
     }
 
-    Box(
+    // Compact wrap-content container ONLY — zero full-screen scrim, so outside touches pass through!
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
-            .fillMaxSize()
+            .wrapContentSize()
             .alpha(smoothedAlpha)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onBackdropClick
-            )
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(bottom = 36.dp),
-        contentAlignment = Alignment.BottomCenter
+            .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {} // absorb clicks on orb column
-            )
+        // Compact dark translucent speech-feedback pill right above the orb
+        Surface(
+            shape = CircleShape,
+            color = Color(0xD40F172A),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+            modifier = Modifier
+                .widthIn(min = 120.dp, max = 300.dp)
+                .testTag("voice_transcript_pill")
         ) {
-            // Compact dark translucent speech-feedback pill right above the orb
-            Surface(
-                shape = CircleShape,
-                color = Color(0xCC0F172A),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
-                modifier = Modifier
-                    .widthIn(min = 120.dp, max = 300.dp)
-                    .padding(horizontal = 20.dp)
-                    .testTag("voice_transcript_pill")
-            ) {
-                AnimatedContent(
-                    targetState = pillText,
-                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
-                    label = "pill_text"
-                ) { text ->
-                    Text(
-                        text = text,
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                    )
-                }
+            AnimatedContent(
+                targetState = pillText,
+                transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(120)) },
+                label = "pill_text"
+            ) { text ->
+                Text(
+                    text = text,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                )
+            }
+        }
+
+        // Tight-rimmed 3D glossy pearl/glass sphere (68.dp orb inside 76.dp ambient edge halo)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(76.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onOrbClick
+                )
+                .semantics { contentDescription = "CM Alarm Voice Orb" }
+                .testTag("voice_cm_orb")
+        ) {
+            // 1. Tight, uniform perimeter rim shadow (zero heavy downward drop smudge)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val outerRadius = size.minDimension / 2f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.82f to Color(0x38061124),
+                            0.94f to Color(0x18061124),
+                            1.00f to Color.Transparent
+                        ),
+                        center = center,
+                        radius = outerRadius
+                    ),
+                    radius = outerRadius,
+                    center = center
+                )
             }
 
-            // Sleek, compact, 100% STATIONARY 68.dp Circular "CM" Orb with drop shadow
-            // (NO outer ring, NO scaling, NO shaking — internal liquid wave only)
-            Surface(
-                shape = CircleShape,
-                color = Color.White,
-                shadowElevation = 14.dp,
-                tonalElevation = 0.dp,
+            // 2. Stationary 68.dp 3D curved sphere with flowing multi-tone aurora/fluid gradient
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(68.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onOrbClick
-                    )
-                    .semantics { contentDescription = "CM Alarm Voice Orb" }
-                    .testTag("voice_cm_orb")
+                    .clip(CircleShape)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color(0xFFFFFFFF),
-                                    0.42f to Color(0xFFEBF5FF),
-                                    0.78f to Color(0xFF90CAF9),
-                                    1.0f to Color(0xFF4DA6FF)
-                                )
-                            )
-                        )
-                ) {
-                    // Internal smooth liquid wave clipped strictly inside the circular Surface
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val w = size.width
-                        val h = size.height
-                        val amp = (h * 0.085f) * smoothRms
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    val r = size.minDimension / 2f
+                    val boost = 0.78f + (smoothRms * 0.22f)
 
-                        // Back soft sky-blue wave
-                        val backLevel = h * (0.64f - smoothRms * 0.14f)
-                        val backPath = Path().apply {
-                            moveTo(0f, h)
-                            lineTo(0f, backLevel)
-                            val steps = 32
-                            for (i in 0..steps) {
-                                val x = (i.toFloat() / steps) * w
-                                val theta = (x / w) * 2.0 * PI + wavePhase * 1.1 + 1.1
-                                val y = backLevel + (sin(theta) * amp * 0.9f).toFloat()
-                                lineTo(x, y)
-                            }
-                            lineTo(w, h)
-                            close()
-                        }
-                        drawPath(
-                            path = backPath,
+                    // Base silky pearl-white to pale-sky sphere fill
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFFFFFFFF),
+                                Color(0xFFEAF7FF),
+                                Color(0xFFCAE9FF)
+                            ),
+                            center = Offset(w * 0.38f, h * 0.30f),
+                            radius = r * 1.35f
+                        )
+                    )
+
+                    // Flowing aurora cloud 1: Soft luminous cyan drifting organically
+                    val c1 = Offset(
+                        x = w * (0.50f + 0.28f * cos(fluidPhase * 0.9f)),
+                        y = h * (0.54f + 0.26f * sin(fluidPhase * 1.15f))
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF67E8F9).copy(alpha = (0.72f * boost).coerceIn(0f, 1f)),
+                                Color(0xFF38BDF8).copy(alpha = 0.35f * boost),
+                                Color.Transparent
+                            ),
+                            center = c1,
+                            radius = r * (0.95f + smoothRms * 0.14f)
+                        )
+                    )
+
+                    // Flowing aurora cloud 2: Rich sky blue swirling opposite direction
+                    val c2 = Offset(
+                        x = w * (0.50f + 0.29f * sin(fluidPhase * 0.75f + 2.1f)),
+                        y = h * (0.62f + 0.24f * cos(fluidPhase * 1.05f + 1.3f))
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF4DA6FF).copy(alpha = (0.78f * boost).coerceIn(0f, 1f)),
+                                Color(0xFF2563EB).copy(alpha = 0.30f * boost),
+                                Color.Transparent
+                            ),
+                            center = c2,
+                            radius = r * (0.92f + smoothRms * 0.16f)
+                        )
+                    )
+
+                    // Flowing aurora cloud 3: Subtle periwinkle / indigo swirl
+                    val c3 = Offset(
+                        x = w * (0.48f + 0.26f * cos(fluidPhase * 0.65f + 4.0f)),
+                        y = h * (0.46f + 0.28f * sin(fluidPhase * 0.85f + 3.4f))
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF818CF8).copy(alpha = (0.52f * boost).coerceIn(0f, 1f)),
+                                Color(0xFF6366F1).copy(alpha = 0.20f * boost),
+                                Color.Transparent
+                            ),
+                            center = c3,
+                            radius = r * 0.88f
+                        )
+                    )
+
+                    // Flowing aurora cloud 4: Luminous pearl-white sheen drifting near top-center
+                    val c4 = Offset(
+                        x = w * (0.42f + 0.18f * sin(fluidPhase * 1.25f + 0.6f)),
+                        y = h * (0.30f + 0.14f * cos(fluidPhase * 0.95f))
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.88f),
+                                Color.White.copy(alpha = 0.32f),
+                                Color.Transparent
+                            ),
+                            center = c4,
+                            radius = r * 0.78f
+                        )
+                    )
+
+                    // 3D Spherical depth: subtle inner rim shading around bottom & perimeter
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.66f to Color.Transparent,
+                                0.88f to Color(0x2A1E3A8A),
+                                1.0f to Color(0x520D1B2A)
+                            ),
+                            center = Offset(w * 0.48f, h * 0.42f),
+                            radius = r * 1.03f
+                        )
+                    )
+
+                    // Soft bottom-edge inner bounce light for realistic curved glass pearl effect
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.36f), Color.Transparent),
+                            center = Offset(w * 0.56f, h * 0.92f),
+                            radius = r * 0.52f
+                        )
+                    )
+
+                    // Top-left glossy specular highlight arc
+                    rotate(degrees = -28f, pivot = Offset(w * 0.33f, h * 0.23f)) {
+                        drawRoundRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0xFF4DA6FF).copy(alpha = 0.55f),
-                                    Color(0xFF1E88E5).copy(alpha = 0.78f)
+                                    Color.White.copy(alpha = 0.90f),
+                                    Color.White.copy(alpha = 0.18f)
                                 ),
-                                startY = backLevel - amp,
-                                endY = h
-                            )
-                        )
-
-                        // Front deeper sky-blue wave
-                        val frontLevel = h * (0.70f - smoothRms * 0.11f)
-                        val frontPath = Path().apply {
-                            moveTo(0f, h)
-                            lineTo(0f, frontLevel)
-                            val steps = 32
-                            for (i in 0..steps) {
-                                val x = (i.toFloat() / steps) * w
-                                val theta = (x / w) * 2.2 * PI - wavePhase * 1.4
-                                val y = frontLevel + (sin(theta) * amp).toFloat()
-                                lineTo(x, y)
-                            }
-                            lineTo(w, h)
-                            close()
-                        }
-                        drawPath(
-                            path = frontPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF4DA6FF).copy(alpha = 0.85f),
-                                    Color(0xFF1E88E5)
-                                ),
-                                startY = frontLevel - amp,
-                                endY = h
-                            )
-                        )
-
-                        // Subtle luminous top-edge highlight inside the orb
-                        drawCircle(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent),
-                                startY = 0f,
-                                endY = h * 0.45f
-                            )
+                                startY = h * 0.13f,
+                                endY = h * 0.31f
+                            ),
+                            topLeft = Offset(w * 0.18f, h * 0.15f),
+                            size = Size(w * 0.30f, h * 0.14f),
+                            cornerRadius = CornerRadius(r * 0.25f, r * 0.25f)
                         )
                     }
 
-                    // Crisp, refined, stationary dark navy "CM" centered over the gradient
-                    Text(
-                        text = "CM",
-                        color = Color(0xFF0D1B2A),
-                        fontFamily = OutfitFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
-                        letterSpacing = (-0.9).sp,
-                        maxLines = 1
+                    // Crisp glass edge perimeter highlight
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.65f),
+                        radius = r - 0.75.dp.toPx(),
+                        style = Stroke(width = 1.dp.toPx())
                     )
                 }
+
+                // Crisp, extra-bold dark midnight-navy "CM" monogram with subtle pearl contrast halo
+                Text(
+                    text = "CM",
+                    style = TextStyle(
+                        color = Color(0xFF061124),
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 23.sp,
+                        letterSpacing = (-1.0).sp,
+                        shadow = Shadow(
+                            color = Color.White.copy(alpha = 0.78f),
+                            offset = Offset.Zero,
+                            blurRadius = 8f
+                        )
+                    ),
+                    maxLines = 1
+                )
             }
         }
     }
