@@ -89,8 +89,8 @@ class SilentWakeListener(private val activity: Activity) {
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                // Restore system/notification volume right after the start beep window passes
-                handler.postDelayed({ beepSuppressor.restore() }, 180L)
+                // Keep streams muted past the start beep window (Samsung One UI safe)
+                handler.postDelayed({ beepSuppressor.restore() }, 550L)
             }
 
             override fun onBeginningOfSpeech() = Unit
@@ -194,7 +194,6 @@ class SilentWakeListener(private val activity: Activity) {
         val ref = speechRecognizer ?: return
         speechRecognizer = null
         runCatching {
-            ref.stopListening()
             ref.cancel()
             ref.destroy()
         }

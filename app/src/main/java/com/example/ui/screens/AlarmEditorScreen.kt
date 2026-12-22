@@ -359,7 +359,7 @@ fun AlarmEditorScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = draft.specificDateMillis?.let { TimeUtils.formatDateHindi(it) } ?: "विशेष तारीख",
+                                    text = draft.specificDateMillis?.let { TimeUtils.formatUtcDateHindi(it) } ?: "विशेष तारीख",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -758,23 +758,25 @@ private fun loadSystemAlarmTones(context: android.content.Context): List<Pair<St
     val result = mutableListOf("डिफ़ॉल्ट टोन" to "")
     runCatching {
         val manager = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_ALARM) }
-        val cursor = manager.cursor
-        while (cursor.moveToNext()) {
-            val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
-            val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
-            result.add(title to uri)
+        manager.cursor?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+                val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
+                result.add(title to uri)
+            }
         }
     }
     if (result.size == 1) {
         runCatching {
             val manager = RingtoneManager(context).apply { setType(RingtoneManager.TYPE_RINGTONE) }
-            val cursor = manager.cursor
-            var count = 0
-            while (cursor.moveToNext() && count < 10) {
-                val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
-                val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
-                result.add(title to uri)
-                count++
+            manager.cursor?.use { cursor ->
+                var count = 0
+                while (cursor.moveToNext() && count < 10) {
+                    val title = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX) ?: continue
+                    val uri = manager.getRingtoneUri(cursor.position)?.toString() ?: continue
+                    result.add(title to uri)
+                    count++
+                }
             }
         }
     }

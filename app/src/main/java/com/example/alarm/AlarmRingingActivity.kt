@@ -77,6 +77,7 @@ import com.example.data.AlarmItem
 import com.example.data.AlarmPreferences
 import com.example.data.DismissalMission
 import com.example.data.PreferencesRepository
+import com.example.data.ThemeMode
 import com.example.data.TimeUtils
 import com.example.data.VolumeButtonAction
 import com.example.ui.components.MathMissionCard
@@ -134,7 +135,7 @@ class AlarmRingingActivity : ComponentActivity(), SensorEventListener {
         }
 
         setContent {
-            PrabhatTheme(themeMode = prefsState.themeMode) {
+            PrabhatTheme(themeMode = ThemeMode.DARK) {
                 val alarm = alarmState ?: AlarmItem(label = fallbackLabel)
                 val targetShakes = (alarm.missionCount.coerceIn(1, 5)) * 5
                 val canSnooze = alarm.snoozeEnabled &&

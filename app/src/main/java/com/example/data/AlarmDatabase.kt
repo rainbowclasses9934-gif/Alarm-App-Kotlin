@@ -37,7 +37,16 @@ abstract class AlarmDatabase : RoomDatabase() {
                 super.onCreate(db)
                 CoroutineScope(Dispatchers.IO).launch {
                     val dao = getInstance(appContext).alarmDao()
-                    defaultSampleAlarms().forEach { dao.upsertAlarm(it) }
+                    defaultSampleAlarms().forEach { alarm ->
+                        val newId = dao.upsertAlarm(alarm).toInt()
+                        if (alarm.isEnabled) {
+                            com.example.alarm.AlarmScheduler.scheduleAlarm(
+                                appContext,
+                                alarm.copy(id = newId)
+                            )
+                        }
+                    }
+                    com.example.voice.VoiceAlarmTileService.requestTileUpdate(appContext)
                 }
             }
         }

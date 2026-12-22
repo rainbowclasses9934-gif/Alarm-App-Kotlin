@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -137,6 +138,15 @@ fun MathMissionCard(
                 singleLine = true,
                 isError = showWrong,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = DawnAmber,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.4f),
+                    focusedLabelColor = DawnAmber,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
+                    cursorColor = DawnAmber
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("math_mission_input")
@@ -287,6 +297,15 @@ fun TypingMissionCard(
                 },
                 label = { Text("यहाँ लिखें") },
                 isError = isError,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = DawnAmber,
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.4f),
+                    focusedLabelColor = DawnAmber,
+                    unfocusedLabelColor = Color.White.copy(alpha = 0.72f),
+                    cursorColor = DawnAmber
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("typing_mission_input")

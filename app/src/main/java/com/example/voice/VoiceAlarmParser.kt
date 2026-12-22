@@ -36,15 +36,41 @@ data class VoiceParseOutcome(
     val statusBadge: String
 )
 
+private data class ModelRef(
+    val apiVersion: String, // "v1beta" or "v1"
+    val modelId: String     // e.g. "gemini-2.5-flash" (no "models/" prefix)
+) {
+    val cacheKey: String get() = "$apiVersion|models/$modelId"
+    val uniqueKey: String get() = "$apiVersion/$modelId".lowercase(Locale.ROOT)
+}
+
 private sealed class GeminiResult {
     data class Success(val alarm: ParsedVoiceAlarm) : GeminiResult()
-    data class Failure(val code: Int?, val shortReason: String) : GeminiResult()
+    data class Failure(
+        val code: Int?,
+        val shortReason: String,
+        val isModelError: Boolean = false,
+        val isAuthError: Boolean = false
+    ) : GeminiResult()
 }
+
+private data class DiscoveryResult(
+    val candidates: List<ModelRef>,
+    val errorReason: String? = null,
+    val isAuthError: Boolean = false
+)
 
 object VoiceAlarmParser {
 
     private val apiHost: String = "generativelanguage" + "." + "googleapis.com"
-    private const val DEFAULT_MODEL_NAME = "models/gemini-2.5-flash"
+    private const val MAX_FALLBACK_ATTEMPTS = 6
+
+    private val defaultSeedModels = listOf(
+        ModelRef("v1beta", "gemini-flash-latest"),
+        ModelRef("v1beta", "gemini-2.5-flash"),
+        ModelRef("v1", "gemini-2.5-flash"),
+        ModelRef("v1beta", "gemini-2.0-flash")
+    )
 
     suspend fun parse(context: Context, transcript: String): VoiceParseOutcome {
         val cleaned = transcript.trim()
@@ -57,34 +83,53 @@ object VoiceAlarmParser {
             if (!isNetworkAvailable(context)) {
                 failureReason = "No Net"
             } else {
-                val cachedModel = VoiceApiKeyStore.getCachedModelPath(context)
-                val firstModel = cachedModel.ifBlank { DEFAULT_MODEL_NAME }
+                val tried = mutableSetOf<String>()
+                val cachedRef = parseCachedRef(VoiceApiKeyStore.getCachedModelPath(context))
+                val firstRef = cachedRef ?: defaultSeedModels.first()
 
-                when (val primary = callGeminiModel(apiKey, cleaned, firstModel)) {
+                tried.add(firstRef.uniqueKey)
+                val firstAttempt = callGeminiModel(apiKey, cleaned, firstRef)
+                when (firstAttempt) {
                     is GeminiResult.Success -> {
-                        VoiceApiKeyStore.saveCachedModelPath(context, firstModel)
-                        return VoiceParseOutcome(primary.alarm, "Gemini")
+                        VoiceApiKeyStore.saveCachedModelPath(context, firstRef.cacheKey)
+                        return VoiceParseOutcome(firstAttempt.alarm, "Gemini")
                     }
                     is GeminiResult.Failure -> {
-                        if (primary.code == 404) {
-                            // Cached/default model returned 404 -> query /v1beta/models to auto-discover an active flash model
+                        failureReason = firstAttempt.shortReason
+                        if (firstAttempt.isAuthError) {
                             VoiceApiKeyStore.clearCachedModelPath(context)
-                            val discovered = discoverActiveModel(apiKey, excludeModel = firstModel)
-                            if (discovered != null) {
-                                when (val retry = callGeminiModel(apiKey, cleaned, discovered)) {
-                                    is GeminiResult.Success -> {
-                                        VoiceApiKeyStore.saveCachedModelPath(context, discovered)
-                                        return VoiceParseOutcome(retry.alarm, "Gemini")
-                                    }
-                                    is GeminiResult.Failure -> {
-                                        failureReason = retry.shortReason
+                        } else if (firstAttempt.isModelError || firstAttempt.code == 404) {
+                            VoiceApiKeyStore.clearCachedModelPath(context)
+                            val discovery = discoverActiveModels(apiKey)
+                            if (discovery.isAuthError && discovery.errorReason != null) {
+                                failureReason = discovery.errorReason
+                            } else {
+                                val retryQueue = LinkedHashMap<String, ModelRef>()
+                                discovery.candidates.forEach { retryQueue.putIfAbsent(it.uniqueKey, it) }
+                                defaultSeedModels.forEach { retryQueue.putIfAbsent(it.uniqueKey, it) }
+
+                                var attempts = 0
+                                for (candidate in retryQueue.values) {
+                                    if (attempts >= MAX_FALLBACK_ATTEMPTS) break
+                                    if (!tried.add(candidate.uniqueKey)) continue
+                                    attempts++
+
+                                    when (val retry = callGeminiModel(apiKey, cleaned, candidate)) {
+                                        is GeminiResult.Success -> {
+                                            VoiceApiKeyStore.saveCachedModelPath(context, candidate.cacheKey)
+                                            return VoiceParseOutcome(retry.alarm, "Gemini")
+                                        }
+                                        is GeminiResult.Failure -> {
+                                            failureReason = retry.shortReason
+                                            if (retry.isAuthError) break
+                                        }
                                     }
                                 }
-                            } else {
-                                failureReason = primary.shortReason
+
+                                if (discovery.candidates.isEmpty() && discovery.errorReason != null) {
+                                    failureReason = discovery.errorReason
+                                }
                             }
-                        } else {
-                            failureReason = primary.shortReason
                         }
                     }
                 }
@@ -96,23 +141,42 @@ object VoiceAlarmParser {
         return VoiceParseOutcome(offline, badge)
     }
 
+    private fun parseCachedRef(raw: String): ModelRef? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        return if (clean.contains("|")) {
+            val parts = clean.split("|", limit = 2)
+            val version = parts[0].trim().takeIf { it == "v1" || it == "v1beta" } ?: "v1beta"
+            val id = normalizeModelId(parts[1])
+            if (id.isEmpty()) null else ModelRef(version, id)
+        } else {
+            val id = normalizeModelId(clean)
+            if (id.isEmpty()) null else ModelRef("v1beta", id)
+        }
+    }
+
+    private fun normalizeModelId(raw: String): String = raw.trim()
+        .removePrefix("/")
+        .removePrefix("v1beta/")
+        .removePrefix("v1/")
+        .removePrefix("models/")
+        .substringBefore(":")
+
     fun isNetworkAvailable(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return hasInternet && isValidated
     }
 
-    private fun buildGenerateContentUrl(modelName: String, apiKey: String): String {
-        val cleanId = modelName.trim()
-            .removePrefix("/")
-            .removePrefix("v1beta/")
-            .removePrefix("models/")
-            .substringBefore(":")
+    private fun buildGenerateContentUrl(ref: ModelRef, apiKey: String): String {
+        val cleanId = normalizeModelId(ref.modelId)
         return Uri.Builder()
             .scheme("https")
             .authority(apiHost)
-            .appendPath("v1beta")
+            .appendPath(ref.apiVersion)
             .appendPath("models")
             .appendEncodedPath("$cleanId:generateContent")
             .appendQueryParameter("key", apiKey.trim())
@@ -120,87 +184,135 @@ object VoiceAlarmParser {
             .toString()
     }
 
-    private fun buildListModelsUrl(apiKey: String): String {
+    private fun buildListModelsUrl(apiVersion: String, apiKey: String): String {
         return Uri.Builder()
             .scheme("https")
             .authority(apiHost)
-            .appendPath("v1beta")
+            .appendPath(apiVersion)
             .appendPath("models")
+            .appendQueryParameter("pageSize", "100")
             .appendQueryParameter("key", apiKey.trim())
             .build()
             .toString()
     }
 
     /**
-     * GET /v1beta/models?key=<API_KEY> on generativelanguage.googleapis.com to discover
-     * the best active model supporting "generateContent" (preferring "flash" models).
+     * Queries both /v1beta/models and /v1/models and ranks active text "flash"
+     * models supporting "generateContent" from newest to oldest.
      */
-    private suspend fun discoverActiveModel(apiKey: String, excludeModel: String): String? =
+    private suspend fun discoverActiveModels(apiKey: String): DiscoveryResult =
         withContext(Dispatchers.IO) {
-            val excludedId = excludeModel.removePrefix("models/").substringBefore(":")
-            var conn: HttpURLConnection? = null
-            try {
-                conn = (URL(buildListModelsUrl(apiKey)).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 6000
-                    readTimeout = 7000
-                }
-                if (conn.responseCode !in 200..299) {
-                    runCatching { conn.errorStream?.close() }
-                    return@withContext null
-                }
-                val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
-                    it.readText()
-                }
-                val models = JSONObject(body).optJSONArray("models") ?: return@withContext null
-                val candidates = mutableListOf<String>()
+            val collected = LinkedHashMap<String, ModelRef>()
+            var lastError: String? = null
+            var authError = false
 
-                for (i in 0 until models.length()) {
-                    val obj = models.optJSONObject(i) ?: continue
-                    val name = obj.optString("name", "").trim()
-                    if (name.isEmpty()) continue
-                    val id = name.removePrefix("models/").substringBefore(":")
-                    if (id.equals(excludedId, ignoreCase = true)) continue
-
-                    val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
-                    var supportsGenerate = false
-                    for (j in 0 until methods.length()) {
-                        if (methods.optString(j) == "generateContent") {
-                            supportsGenerate = true
+            for (version in listOf("v1beta", "v1")) {
+                var conn: HttpURLConnection? = null
+                try {
+                    conn = (URL(buildListModelsUrl(version, apiKey)).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 5000
+                        readTimeout = 6000
+                    }
+                    val code = conn.responseCode
+                    if (code !in 200..299) {
+                        val errBody = readStreamSafely(conn.errorStream)
+                        val info = classifyHttpError(code, errBody)
+                        lastError = info.shortReason
+                        if (info.isAuthError) {
+                            authError = true
                             break
                         }
+                        continue
                     }
-                    if (!supportsGenerate) continue
-                    candidates.add(name)
-                }
 
-                // Prefer clean text "flash" models first, avoiding tts/image/audio/embedding variants
-                val lowerFilter = { s: String ->
-                    val l = s.lowercase(Locale.ROOT)
-                    l.contains("flash") &&
-                        !l.contains("tts") &&
-                        !l.contains("image") &&
-                        !l.contains("audio") &&
-                        !l.contains("live") &&
-                        !l.contains("embedding")
-                }
+                    val body = readStreamSafely(conn.inputStream)
+                    val models = JSONObject(body).optJSONArray("models") ?: continue
+                    for (i in 0 until models.length()) {
+                        val obj = models.optJSONObject(i) ?: continue
+                        val name = obj.optString("name", "").trim()
+                        if (name.isEmpty()) continue
+                        val id = normalizeModelId(name)
+                        if (id.isEmpty() || isExcludedModel(id)) continue
 
-                candidates.firstOrNull { lowerFilter(it) && it.contains("2.5-flash") }
-                    ?: candidates.firstOrNull { lowerFilter(it) && it.contains("2.0-flash") }
-                    ?: candidates.firstOrNull { lowerFilter(it) }
-                    ?: candidates.firstOrNull { it.contains("flash", ignoreCase = true) }
-                    ?: candidates.firstOrNull()
-            } catch (_: Exception) {
-                null
-            } finally {
-                conn?.disconnect()
+                        val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                        var supportsGenerate = false
+                        for (j in 0 until methods.length()) {
+                            if (methods.optString(j) == "generateContent") {
+                                supportsGenerate = true
+                                break
+                            }
+                        }
+                        if (!supportsGenerate) continue
+
+                        val ref = ModelRef(version, id)
+                        collected.putIfAbsent(ref.uniqueKey, ref)
+                    }
+                } catch (_: SocketTimeoutException) {
+                    lastError = "Timeout"
+                } catch (_: UnknownHostException) {
+                    lastError = "No DNS"
+                } catch (e: Exception) {
+                    lastError = e.javaClass.simpleName.take(12).ifBlank { "List Err" }
+                } finally {
+                    conn?.disconnect()
+                }
             }
+
+            val ranked = collected.values
+                .sortedWith(
+                    compareByDescending<ModelRef> { modelScore(it) }
+                )
+
+            DiscoveryResult(
+                candidates = ranked,
+                errorReason = if (ranked.isEmpty()) lastError else null,
+                isAuthError = authError
+            )
         }
+
+    private fun isExcludedModel(modelId: String): Boolean {
+        val l = modelId.lowercase(Locale.ROOT)
+        val blockedTokens = listOf(
+            "tts", "image", "audio", "live", "embedding", "embed",
+            "aqa", "imagen", "veo", "learnlm", "robotics",
+            "computer-use", "deep-research", "nano-banana", "gemma"
+        )
+        return blockedTokens.any { l.contains(it) }
+    }
+
+    /**
+     * Higher score = tried first. Strongly prefers newest active Flash models
+     * (and dynamic "-latest" aliases) over older deprecated generations.
+     */
+    private fun modelScore(ref: ModelRef): Long {
+        val l = ref.modelId.lowercase(Locale.ROOT)
+        val isFlash = if (l.contains("flash")) 1L else 0L
+        val isFlashLatest = if (l == "gemini-flash-latest" || l == "gemini-flash-lite-latest") 1L else 0L
+        val isPlainFlash = if (l.contains("flash") && !l.contains("lite") && !l.contains("exp")) 1L else 0L
+        val isStable = if (!l.contains("exp") && !l.contains("preview") && !l.contains("thinking")) 1L else 0L
+        val isV1Beta = if (ref.apiVersion == "v1beta") 1L else 0L
+
+        val versionMatch = Regex("""gemini-(\d+)(?:\.(\d+))?""").find(l)
+        val major = versionMatch?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+        val minor = versionMatch?.groupValues?.getOrNull(2)?.toLongOrNull() ?: 0L
+        val versionNum = (major * 100L) + minor // e.g., 3.5 -> 305, 2.5 -> 205, 2.0 -> 200
+
+        // Also treat generic non-versioned "-latest" alias as modern (score ~390)
+        val effectiveVersion = if (isFlashLatest == 1L && versionNum == 0L) 390L else versionNum
+
+        return (isFlash * 10_000_000L) +
+            (effectiveVersion * 10_000L) +
+            (isPlainFlash * 1_000L) +
+            (isStable * 100L) +
+            (isFlashLatest * 50L) +
+            isV1Beta
+    }
 
     private suspend fun callGeminiModel(
         apiKey: String,
         transcript: String,
-        modelName: String
+        ref: ModelRef
     ): GeminiResult = withContext(Dispatchers.IO) {
         val now = Date()
         val fullDate = SimpleDateFormat("EEEE, yyyy-MM-dd", Locale.US).format(now)
@@ -240,18 +352,20 @@ object VoiceAlarmParser {
             }))
             put("generationConfig", JSONObject().apply {
                 put("temperature", 0.0)
-                put("responseMimeType", "application/json")
+                if (ref.apiVersion == "v1beta") {
+                    put("responseMimeType", "application/json")
+                }
             })
         }
 
-        val endpointUrl = buildGenerateContentUrl(modelName, apiKey)
+        val endpointUrl = buildGenerateContentUrl(ref, apiKey)
 
         var conn: HttpURLConnection? = null
         try {
             conn = (URL(endpointUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 7000
-                readTimeout = 9000
+                connectTimeout = 6000
+                readTimeout = 8000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             }
@@ -262,17 +376,11 @@ object VoiceAlarmParser {
 
             val code = conn.responseCode
             if (code !in 200..299) {
-                runCatching {
-                    conn.errorStream?.let { stream ->
-                        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
-                    }
-                }
-                return@withContext GeminiResult.Failure(code, "API $code")
+                val errBody = readStreamSafely(conn.errorStream)
+                return@withContext classifyHttpError(code, errBody)
             }
 
-            val responseText = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
-                it.readText()
-            }
+            val responseText = readStreamSafely(conn.inputStream)
             val root = JSONObject(responseText)
             val text = root
                 .optJSONArray("candidates")
@@ -284,11 +392,8 @@ object VoiceAlarmParser {
                 ?.trim()
                 ?: return@withContext GeminiResult.Failure(null, "Empty Resp")
 
-            val jsonClean = text
-                .removePrefix("```json")
-                .removePrefix("```")
-                .removeSuffix("```")
-                .trim()
+            val jsonClean = extractJsonObject(text)
+                ?: return@withContext GeminiResult.Failure(null, "Bad JSON")
             val parsed = JSONObject(jsonClean)
             if (!parsed.has("hour") || !parsed.has("minute")) {
                 return@withContext GeminiResult.Failure(null, "Bad JSON")
@@ -322,9 +427,67 @@ object VoiceAlarmParser {
         }
     }
 
+    private fun classifyHttpError(code: Int, errorBody: String): GeminiResult.Failure {
+        val (status, message) = runCatching {
+            val errObj = JSONObject(errorBody).optJSONObject("error")
+            (errObj?.optString("status").orEmpty()) to (errObj?.optString("message").orEmpty())
+        }.getOrDefault("" to "")
+        val msgLower = message.lowercase(Locale.ROOT)
+        val statusLower = status.lowercase(Locale.ROOT)
+
+        val isInvalidKey = msgLower.contains("api key not valid") ||
+            msgLower.contains("api_key_invalid") ||
+            msgLower.contains("invalid api key")
+        val isModelError = code == 404 ||
+            msgLower.contains("not found") ||
+            msgLower.contains("deprecated") ||
+            msgLower.contains("no longer available") ||
+            msgLower.contains("not supported for generatecontent") ||
+            statusLower == "not_found"
+        val isAuthError = isInvalidKey || code == 401 || (code == 403 && !msgLower.contains("quota"))
+        val isQuota = code == 429 || statusLower.contains("resource_exhausted")
+
+        val shortReason = when {
+            isInvalidKey -> "Bad Key"
+            isQuota -> "Quota 429"
+            code == 403 -> "API 403"
+            code == 401 -> "API 401"
+            code == 404 -> "API 404"
+            code == 503 -> "API 503"
+            else -> "API $code"
+        }
+
+        return GeminiResult.Failure(
+            code = code,
+            shortReason = shortReason,
+            isModelError = isModelError || code == 503,
+            isAuthError = isAuthError
+        )
+    }
+
+    private fun readStreamSafely(stream: java.io.InputStream?): String {
+        if (stream == null) return ""
+        return runCatching {
+            BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+        }.getOrDefault("")
+    }
+
+    private fun extractJsonObject(raw: String): String? {
+        val stripped = raw
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = stripped.indexOf('{')
+        val end = stripped.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        return stripped.substring(start, end + 1)
+    }
+
     /**
      * Offline regex fallback supporting English + Hindi/Hinglish absolute times,
-     * Hindi number words, "before/after" offset math, and relative durations.
+     * word-boundary-safe Hindi number words ("दोपहर" stays intact!), "पौने" / "साढ़े" / "सवा",
+     * "before/after" offset math (with or without colon), and relative durations.
      */
     fun parseOffline(raw: String, nowMillis: Long = System.currentTimeMillis()): ParsedVoiceAlarm? {
         val text = normalizeHindiNumbers(convertDevanagariDigits(raw.trim()))
@@ -335,25 +498,41 @@ object VoiceAlarmParser {
         val isMorningHint = lower.contains("am") || lower.contains("a.m") ||
             lower.contains("morning") || lower.contains("subah") || lower.contains("savere") ||
             text.contains("सुबह") || text.contains("सवेरे") || text.contains("प्रातः")
+        val isNightHint = lower.contains("night") || lower.contains("raat") || lower.contains("midnight") ||
+            text.contains("रात") || text.contains("आधी रात")
         val isEveningHint = lower.contains("pm") || lower.contains("p.m") ||
-            lower.contains("evening") || lower.contains("night") || lower.contains("afternoon") ||
-            lower.contains("shaam") || lower.contains("sham") || lower.contains("raat") || lower.contains("dopahar") ||
-            text.contains("शाम") || text.contains("रात") || text.contains("दोपहर")
+            lower.contains("evening") || lower.contains("afternoon") ||
+            lower.contains("shaam") || lower.contains("sham") || lower.contains("dopahar") ||
+            isNightHint ||
+            text.contains("शाम") || text.contains("दोपहर")
 
-        // 0. Offline "X before Y" (e.g. "सुबह 7:15 की ट्रेन से आधे घंटे पहले", "7:15 se 30 minute pehle")
+        // 0. Offline "X before Y" (handles both "7:15 से 30 मिनट पहले" AND "7 बजे से 30 मिनट पहले")
         val hasBefore = text.contains("पहले") || lower.contains("pehle") || lower.contains("before")
         if (hasBefore) {
-            val anchor = Regex("""(\d{1,2})[:.](\d{2})""").find(lower)
-            if (anchor != null) {
-                var baseHour = anchor.groupValues[1].toIntOrNull() ?: 0
-                val baseMin = anchor.groupValues[2].toIntOrNull() ?: 0
-                baseHour = applyMeridiem(baseHour, "", isMorningHint, isEveningHint)
+            val anchorColon = Regex("""(\d{1,2})[:.](\d{2})""").find(lower)
+            val anchorBaje = if (anchorColon == null) {
+                Regex("""(\d{1,2})\s*(?:बजे|baje|am|pm|a\.m\.?|p\.m\.?)""", RegexOption.IGNORE_CASE).find(lower)
+            } else null
+
+            val basePair = when {
+                anchorColon != null -> (anchorColon.groupValues[1].toIntOrNull() ?: 0) to (anchorColon.groupValues[2].toIntOrNull() ?: 0)
+                anchorBaje != null -> (anchorBaje.groupValues[1].toIntOrNull() ?: 0) to 0
+                else -> null
+            }
+
+            if (basePair != null) {
+                var baseHour = applyMeridiem(basePair.first, "", isMorningHint, isEveningHint, isNightHint)
+                val baseMin = basePair.second
                 val subtractMins = when {
                     text.contains("आधे घंटे") || text.contains("आधा घंटा") ||
                         lower.contains("half an hour") || lower.contains("half hour") ||
                         lower.contains("aadhe ghante") -> 30
-                    else -> Regex("""(\d+)\s*(?:minutes?|mins?|मिनट)\s*(?:पहले|pehle|before)""")
-                        .find(lower)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    text.contains("डेढ़ घंट") || lower.contains("dedh ghant") -> 90
+                    else -> Regex("""(\d+)\s*(?:minutes?|mins?|मिनट)\s*(?:पहले|pehle|before)""", RegexOption.IGNORE_CASE)
+                        .find(lower)?.groupValues?.get(1)?.toIntOrNull()
+                        ?: Regex("""(\d+)\s*(?:hours?|hrs?|ghant[ae]|घंटे|घंटा)\s*(?:पहले|pehle|before)""", RegexOption.IGNORE_CASE)
+                            .find(lower)?.groupValues?.get(1)?.toIntOrNull()?.times(60)
+                        ?: 0
                 }
                 if (baseHour in 0..23 && baseMin in 0..59 && subtractMins > 0) {
                     val cal = Calendar.getInstance().apply {
@@ -425,7 +604,7 @@ object VoiceAlarmParser {
             val minute = match.groupValues[2].toIntOrNull() ?: return@let
             if (minute !in 0..59 || hour !in 0..23) return@let
             val period = match.groupValues[3].lowercase(Locale.ROOT)
-            hour = applyMeridiem(hour, period, isMorningHint, isEveningHint)
+            hour = applyMeridiem(hour, period, isMorningHint, isEveningHint, isNightHint)
             return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
         }
 
@@ -434,30 +613,56 @@ object VoiceAlarmParser {
             var hour = match.groupValues[1].toIntOrNull() ?: return@let
             val minute = match.groupValues[2].toIntOrNull() ?: return@let
             if (hour in 0..23 && minute in 0..59) {
-                hour = applyMeridiem(hour, "", isMorningHint, isEveningHint)
+                hour = applyMeridiem(hour, "", isMorningHint, isEveningHint, isNightHint)
                 return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
             }
         }
 
-        // 5. Simple hour + AM/PM/baje/बजे (including "सुबह 8 बजे का अलार्म")
-        val simpleHour = Regex("""\b(\d{1,2})\s*(am|pm|a\.m\.?|p\.m\.?|o'clock|baje|बजे)\b""", RegexOption.IGNORE_CASE)
-        simpleHour.find(lower)?.let { match ->
+        // 5. "पौने / paune" (e.g., "पौने 7 बजे" -> 6:45, "रात पौने 12" -> 23:45)
+        Regex("""(?:पौने|paune)\s*(\d{1,2})""", RegexOption.IGNORE_CASE).find(text)?.let { match ->
+            val rawHour = match.groupValues[1].toIntOrNull() ?: return@let
+            if (rawHour in 1..23) {
+                var hour = applyMeridiem(rawHour, "", isMorningHint, isEveningHint, isNightHint)
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hour)
+                    set(Calendar.MINUTE, 0)
+                    add(Calendar.MINUTE, -15)
+                }
+                return ParsedVoiceAlarm(
+                    cal.get(Calendar.HOUR_OF_DAY),
+                    cal.get(Calendar.MINUTE),
+                    defaultLabel,
+                    lang,
+                    ParseSource.OFFLINE_REGEX
+                )
+            }
+        }
+
+        // 6. Simple hour + AM/PM/o'clock/baje/बजे (no broken \b after Devanagari!)
+        val simpleHourEn = Regex("""\b(\d{1,2})\s*(am|pm|a\.m\.?|p\.m\.?|o'clock|baje)\b""", RegexOption.IGNORE_CASE)
+        simpleHourEn.find(lower)?.let { match ->
             var hour = match.groupValues[1].toIntOrNull() ?: return@let
             if (hour !in 0..23) return@let
             val suffix = match.groupValues[2].lowercase(Locale.ROOT)
-            hour = applyMeridiem(hour, suffix, isMorningHint, isEveningHint)
-            val minute = if (text.contains("साढ़े") || lower.contains("sadhe") || lower.contains("saadhe")) 30
-            else if (text.contains("सवा") || lower.contains("sawa")) 15
-            else 0
+            hour = applyMeridiem(hour, suffix, isMorningHint, isEveningHint, isNightHint)
+            val minute = when {
+                text.contains("साढ़े") || lower.contains("sadhe") || lower.contains("saadhe") -> 30
+                text.contains("सवा") || lower.contains("sawa") -> 15
+                else -> 0
+            }
             return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
         }
 
         Regex("""(\d{1,2})(?:\s+(\d{1,2}))?\s*बजे""").find(text)?.let { match ->
             var hour = match.groupValues[1].toIntOrNull() ?: return@let
             val minute = match.groupValues.getOrNull(2)?.toIntOrNull()?.takeIf { it in 0..59 }
-                ?: if (text.contains("साढ़े")) 30 else if (text.contains("सवा")) 15 else 0
+                ?: when {
+                    text.contains("साढ़े") -> 30
+                    text.contains("सवा") -> 15
+                    else -> 0
+                }
             if (hour in 0..23) {
-                hour = applyMeridiem(hour, "", isMorningHint, isEveningHint)
+                hour = applyMeridiem(hour, "", isMorningHint, isEveningHint, isNightHint)
                 return ParsedVoiceAlarm(hour, minute, defaultLabel, lang, ParseSource.OFFLINE_REGEX)
             }
         }
@@ -465,18 +670,31 @@ object VoiceAlarmParser {
         return null
     }
 
-    private fun applyMeridiem(hourInput: Int, suffix: String, morning: Boolean, evening: Boolean): Int {
+    private fun applyMeridiem(
+        hourInput: Int,
+        suffix: String,
+        morning: Boolean,
+        evening: Boolean,
+        night: Boolean
+    ): Int {
         val h = hourInput
         return when {
             suffix.startsWith("p") -> if (h in 1..11) h + 12 else h
             suffix.startsWith("a") -> if (h == 12) 0 else h
+            night && h == 12 -> 0
             evening -> if (h in 1..11) h + 12 else h
             morning -> if (h == 12) 0 else h
             else -> h
         }.coerceIn(0, 23)
     }
 
-    private fun addRelative(nowMillis: Long, addHours: Int, addMinutes: Int, label: String, lang: String): ParsedVoiceAlarm {
+    private fun addRelative(
+        nowMillis: Long,
+        addHours: Int,
+        addMinutes: Int,
+        label: String,
+        lang: String
+    ): ParsedVoiceAlarm {
         val cal = Calendar.getInstance().apply {
             timeInMillis = nowMillis
             add(Calendar.HOUR_OF_DAY, addHours)
@@ -499,17 +717,22 @@ object VoiceAlarmParser {
         }
     }
 
+    /**
+     * Replaces standalone Hindi number words ONLY so compound words like "दोपहर"
+     * are never corrupted into "2पहर".
+     */
     private fun normalizeHindiNumbers(input: String): String {
         val replacements = listOf(
-            "ग्यारह" to "11", "बारह" to "12", "दस" to "10",
+            "ग्यारह" to "11", "बारह" to "12", "पंद्रह" to "15", "पच्चीस" to "25",
+            "बीस" to "20", "तीस" to "30", "दस" to "10",
             "एक" to "1", "दो" to "2", "तीन" to "3", "चार" to "4",
             "पांच" to "5", "पाँच" to "5", "छह" to "6", "छः" to "6",
-            "सात" to "7", "आठ" to "8", "नौ" to "9",
-            "बीस" to "20", "पच्चीस" to "25", "तीस" to "30", "पंद्रह" to "15"
+            "सात" to "7", "आठ" to "8", "नौ" to "9"
         )
         var out = input
         replacements.forEach { (hi, num) ->
-            out = out.replace(hi, num)
+            val pattern = Regex("""(?<![\u0900-\u097F])${Regex.escape(hi)}(?![\u0900-\u097F])""")
+            out = pattern.replace(out, num)
         }
         return out
     }

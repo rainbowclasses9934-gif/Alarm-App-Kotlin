@@ -35,6 +35,13 @@ object TimeUtils {
         return sdf.format(Date(millis))
     }
 
+    fun formatUtcDateHindi(utcMidnightMillis: Long): String {
+        val sdf = SimpleDateFormat("EEE, d MMM yyyy", hindiLocale).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return sdf.format(Date(utcMidnightMillis))
+    }
+
     fun formatShortDateHindi(millis: Long): String {
         val sdf = SimpleDateFormat("d MMM", hindiLocale)
         return sdf.format(Date(millis))
@@ -46,10 +53,15 @@ object TimeUtils {
     ): Long {
         val now = Calendar.getInstance().apply { timeInMillis = nowMillis }
 
-        // Specific date for one-time future alarm
+        // Specific date for one-time future alarm (Material 3 DatePicker emits UTC midnight)
         if (!alarm.isRepeating && alarm.specificDateMillis != null) {
-            val target = Calendar.getInstance().apply {
+            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
                 timeInMillis = alarm.specificDateMillis
+            }
+            val target = Calendar.getInstance().apply {
+                set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+                set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+                set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
                 set(Calendar.HOUR_OF_DAY, alarm.hour)
                 set(Calendar.MINUTE, alarm.minute)
                 set(Calendar.SECOND, 0)
@@ -135,7 +147,7 @@ object TimeUtils {
         if (!alarm.isRepeating) {
             val specific = alarm.specificDateMillis
             return if (specific != null && specific > System.currentTimeMillis() - 86_400_000L) {
-                formatDateHindi(specific)
+                formatUtcDateHindi(specific)
             } else {
                 "केवल एक बार"
             }

@@ -22,6 +22,8 @@ import com.example.data.AlarmItem
 import com.example.data.PreferencesRepository
 import com.example.data.TimeUtils
 import com.example.data.VibrationPattern
+import com.example.voice.VoiceAlarmTileService
+import android.app.NotificationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,7 +47,9 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var pendingSpeechText: String? = null
     private var currentAlarmId: Int = -1
+    @Volatile
     private var isTorchOn = false
+    private var isStopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,9 +64,35 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
         val isPreview = intent?.getBooleanExtra(AlarmConstants.EXTRA_IS_PREVIEW, false) ?: false
         val snoozeCount = intent?.getIntExtra(AlarmConstants.EXTRA_SNOOZE_COUNT, 0) ?: 0
         currentAlarmId = alarmId
+        isStopping = false
 
         NotificationHelper.createChannels(this)
         acquireWakeLock()
+
+        val initialNotifId = NotificationHelper.NOTIF_ID_RING_BASE + (if (alarmId > 0) alarmId else 9999)
+        val initialLabel = intent?.getStringExtra(AlarmConstants.EXTRA_LABEL) ?: "CM Alarm"
+        val initialNotification = NotificationHelper.buildRingingNotification(
+            context = this,
+            alarmId = if (alarmId > 0) alarmId else 9999,
+            label = initialLabel,
+            hour = 0,
+            minute = 0,
+            use24Hour = false,
+            snoozeEnabled = false,
+            snoozeMinutes = 5,
+            isPreview = isPreview,
+            snoozeCount = snoozeCount
+        )
+        // Call startForeground synchronously to prevent ForegroundServiceDidNotStartInTimeException
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                initialNotifId,
+                initialNotification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(initialNotifId, initialNotification)
+        }
 
         serviceScope.launch {
             val prefs = PreferencesRepository(this@AlarmService).preferences.first()
@@ -72,7 +102,7 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
                 null
             } ?: AlarmItem(
                 id = if (alarmId > 0) alarmId else 9999,
-                label = intent?.getStringExtra(AlarmConstants.EXTRA_LABEL) ?: "पूर्वावलोकन अलार्म"
+                label = initialLabel
             )
 
             val notification = NotificationHelper.buildRingingNotification(
@@ -84,17 +114,12 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
                 use24Hour = prefs.use24HourFormat,
                 snoozeEnabled = alarm.snoozeEnabled && (alarm.maxSnoozeCount == 0 || snoozeCount < alarm.maxSnoozeCount),
                 snoozeMinutes = alarm.snoozeMinutes,
-                isPreview = isPreview
+                isPreview = isPreview,
+                snoozeCount = snoozeCount
             )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NotificationHelper.NOTIF_ID_RING_BASE + alarm.id,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                )
-            } else {
-                startForeground(NotificationHelper.NOTIF_ID_RING_BASE + alarm.id, notification)
+            runCatching {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(initialNotifId, notification)
             }
 
             // Launch full-screen ringing UI immediately as well
@@ -119,6 +144,13 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
                 autoDismissJob?.cancel()
                 autoDismissJob = serviceScope.launch {
                     delay(alarm.autoDismissMinutes * 60_000L)
+                    if (!alarm.isRepeating && alarm.id > 0) {
+                        runCatching {
+                            val dao = AlarmDatabase.getInstance(this@AlarmService).alarmDao()
+                            dao.updateAlarm(alarm.copy(isEnabled = false))
+                            VoiceAlarmTileService.requestTileUpdate(this@AlarmService)
+                        }
+                    }
                     stopAlarmAndSelf()
                 }
             }
@@ -255,7 +287,9 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
         mediaPlayer = null
     }
 
-    private fun stopAlarmAndSelf() {
+    private fun stopAlarmAndSelf(fromDestroy: Boolean = false) {
+        if (isStopping) return
+        isStopping = true
         stopAudio()
         autoDismissJob?.cancel()
         flashlightJob?.cancel()
@@ -279,15 +313,16 @@ class AlarmService : Service(), TextToSpeech.OnInitListener {
             if (wakeLock?.isHeld == true) wakeLock?.release()
         }
         wakeLock = null
-        if (currentAlarmId > 0) {
-            NotificationHelper.cancel(this, NotificationHelper.NOTIF_ID_RING_BASE + currentAlarmId)
-        }
+        val notifId = NotificationHelper.NOTIF_ID_RING_BASE + (if (currentAlarmId > 0) currentAlarmId else 9999)
+        NotificationHelper.cancel(this, notifId)
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (!fromDestroy) {
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        stopAlarmAndSelf()
+        stopAlarmAndSelf(fromDestroy = true)
         serviceScope.cancel()
         super.onDestroy()
     }

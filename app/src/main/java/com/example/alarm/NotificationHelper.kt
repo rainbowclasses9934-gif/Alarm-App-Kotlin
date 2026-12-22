@@ -79,7 +79,8 @@ object NotificationHelper {
         use24Hour: Boolean,
         snoozeEnabled: Boolean,
         snoozeMinutes: Int,
-        isPreview: Boolean
+        isPreview: Boolean,
+        snoozeCount: Int = 0
     ): Notification {
         val fullScreenIntent = Intent(context, AlarmRingingActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -128,6 +129,7 @@ object NotificationHelper {
                 action = AlarmConstants.ACTION_SNOOZE_ALARM
                 putExtra(AlarmConstants.EXTRA_ALARM_ID, alarmId)
                 putExtra(AlarmConstants.EXTRA_SNOOZE_MINUTES, snoozeMinutes)
+                putExtra(AlarmConstants.EXTRA_SNOOZE_COUNT, snoozeCount)
                 putExtra(AlarmConstants.EXTRA_IS_PREVIEW, isPreview)
             }
             val snoozePending = PendingIntent.getBroadcast(

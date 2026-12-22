@@ -105,8 +105,16 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var silenceTimerJob: Job? = null
     private var autoCloseJob: Job? = null
     private var speechDetected = false
+    private var hasGenuineSpeech = false
+    private var listenStartTimeMs = 0L
+    private var speechStartTimeMs = 0L
     private var isFinishingFlow = false
     private var hasRetriedOfflineEnglish = false
+    private var hasRetriedEarlyGlitch = false
+    private var pendingStartAfterFocus = false
+    private var hasStartedListeningOnce = false
+    private val delayedStartRunnable = Runnable { maybeStartAfterFocus() }
+    private val restoreBeepRunnable = Runnable { beepSuppressor.restore() }
 
     private var uiState by mutableStateOf<VoiceUiState>(VoiceUiState.Listening())
     private var rmsLevel by mutableFloatStateOf(0f) // Normalized 0f..1f
@@ -141,6 +149,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         is VoiceUiState.Listening -> finishSmoothly()
                         is VoiceUiState.Error -> {
                             hasRetriedOfflineEnglish = false
+                            hasRetriedEarlyGlitch = false
                             startOrRequestPermission()
                         }
                         else -> Unit
@@ -149,7 +158,31 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             )
         }
 
+        // Wait for window focus + Quick Settings shade collapse settle delay before starting mic
+        pendingStartAfterFocus = true
+        mainHandler.postDelayed(delayedStartRunnable, 480L)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && pendingStartAfterFocus && !hasStartedListeningOnce) {
+            mainHandler.removeCallbacks(delayedStartRunnable)
+            mainHandler.postDelayed(delayedStartRunnable, 220L)
+        }
+    }
+
+    private fun maybeStartAfterFocus() {
+        if (!pendingStartAfterFocus || hasStartedListeningOnce || isFinishingFlow || isFinishing || isDestroyed) return
+        pendingStartAfterFocus = false
+        hasStartedListeningOnce = true
         startOrRequestPermission()
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(delayedStartRunnable)
+        mainHandler.removeCallbacks(restoreBeepRunnable)
+        beepSuppressor.restore()
+        super.onPause()
     }
 
     /**
@@ -217,17 +250,22 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
         val isOnline = VoiceAlarmParser.isNetworkAvailable(this)
         speechDetected = false
+        hasGenuineSpeech = false
+        speechStartTimeMs = 0L
+        listenStartTimeMs = System.currentTimeMillis()
         uiState = VoiceUiState.Listening("")
         resetSilenceTimeout()
 
+        mainHandler.removeCallbacks(restoreBeepRunnable)
         destroyRecognizer()
         val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
         speechRecognizer = recognizer
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                // Restore system notification volume right after the beep window passes
-                mainHandler.postDelayed({ beepSuppressor.restore() }, 180L)
-                // Crisp haptic pulse right when microphone starts listening
+                // Keep streams muted past the start "tun-tun" earcon window (Samsung One UI safe)
+                mainHandler.removeCallbacks(restoreBeepRunnable)
+                mainHandler.postDelayed(restoreBeepRunnable, 550L)
+                // Crisp haptic pulse right when microphone starts listening (no beep)
                 window.decorView.performHapticFeedback(
                     HapticFeedbackConstants.VIRTUAL_KEY,
                     HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
@@ -236,39 +274,64 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
             override fun onBeginningOfSpeech() {
                 speechDetected = true
+                if (speechStartTimeMs == 0L) {
+                    speechStartTimeMs = System.currentTimeMillis()
+                }
                 silenceTimerJob?.cancel()
             }
 
             override fun onRmsChanged(rmsdB: Float) {
                 val normalized = ((rmsdB + 2f) / 10f).coerceIn(0f, 1f)
                 rmsLevel = normalized
+                if (normalized > 0.42f && speechStartTimeMs > 0L && (System.currentTimeMillis() - speechStartTimeMs) > 650L) {
+                    hasGenuineSpeech = true
+                }
             }
 
             override fun onBufferReceived(buffer: ByteArray?) = Unit
 
             override fun onEndOfSpeech() {
                 rmsLevel = 0f
+                mainHandler.removeCallbacks(restoreBeepRunnable)
                 beepSuppressor.mute()
             }
 
             override fun onError(error: Int) {
                 rmsLevel = 0f
-                beepSuppressor.restore()
-                if (isFinishingFlow) return
+                if (isFinishingFlow) {
+                    beepSuppressor.restore()
+                    return
+                }
 
                 // If offline hi-IN pack is missing/unavailable, silently retry en-IN offline
                 if (!isOnline && !hasRetriedOfflineEnglish && VoiceRecognizerIntents.shouldRetryOfflineWithEnglish(error)) {
                     hasRetriedOfflineEnglish = true
+                    destroyRecognizer()
                     mainHandler.postDelayed({
                         if (!isFinishingFlow) startVoiceListening(offlineLanguage = "en-IN")
-                    }, 120L)
+                    }, 220L)
                     return
                 }
+
+                // Auto-retry once on transient mic busy/audio glitch or instant false NO_MATCH
+                val elapsed = System.currentTimeMillis() - listenStartTimeMs
+                val isEarlyFalseNoMatch = error == SpeechRecognizer.ERROR_NO_MATCH && !hasGenuineSpeech && elapsed < 2400L
+                if (!hasRetriedEarlyGlitch && !hasGenuineSpeech && (VoiceRecognizerIntents.isTransientStartError(error) || isEarlyFalseNoMatch)) {
+                    hasRetriedEarlyGlitch = true
+                    destroyRecognizer()
+                    mainHandler.postDelayed({
+                        if (!isFinishingFlow) startVoiceListening(offlineLanguage = offlineLanguage)
+                    }, 280L)
+                    return
+                }
+
+                mainHandler.removeCallbacks(restoreBeepRunnable)
+                mainHandler.postDelayed(restoreBeepRunnable, 380L)
 
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                        if (!speechDetected) {
+                        if (!hasGenuineSpeech) {
                             finishSmoothly()
                         } else {
                             uiState = VoiceUiState.Error("Didn't catch that")
@@ -285,7 +348,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onResults(results: Bundle?) {
                 silenceTimerJob?.cancel()
                 rmsLevel = 0f
-                beepSuppressor.restore()
+                mainHandler.removeCallbacks(restoreBeepRunnable)
                 val best = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -294,6 +357,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 if (best.isEmpty()) {
                     finishSmoothly()
                 } else {
+                    hasGenuineSpeech = true
                     handleFinalTranscript(best)
                 }
             }
@@ -306,6 +370,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     .orEmpty()
                 if (partial.isNotEmpty()) {
                     speechDetected = true
+                    hasGenuineSpeech = true
                     silenceTimerJob?.cancel()
                     uiState = VoiceUiState.Listening(partial)
                 }
@@ -314,8 +379,7 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        // Online: dual-locale hi-IN + en-IN; Offline: EXTRA_PREFER_OFFLINE with hi-IN -> en-IN fallback
-        // Silence window fixed at 2500L ms so long multi-clause sentences aren't cut off early.
+        // Clean dual-locale intent online; EXTRA_PREFER_OFFLINE with hi-IN -> en-IN fallback offline
         val intent = VoiceRecognizerIntents.build(
             isOnline = isOnline,
             offlineLanguage = offlineLanguage,
@@ -455,6 +519,9 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakAndClose(message: String, langCode: String) {
+        // Ensure media volume is restored right before spoken confirmation
+        mainHandler.removeCallbacks(restoreBeepRunnable)
+        beepSuppressor.restore()
         val engine = tts
         if (ttsReady && engine != null) {
             val targetLocale = if (langCode == "hi") Locale("hi", "IN") else Locale("en", "IN")
@@ -466,9 +533,9 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             engine.setSpeechRate(0.95f)
             engine.setPitch(0.95f)
             engine.speak(message, TextToSpeech.QUEUE_FLUSH, null, "cm_voice_confirm")
-            scheduleAutoClose(5200L)
+            scheduleAutoClose(8000L)
         } else {
-            scheduleAutoClose(2200L)
+            scheduleAutoClose(2400L)
         }
     }
 
@@ -519,13 +586,16 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private fun finishSmoothly() {
         if (isFinishingFlow) return
         isFinishingFlow = true
+        mainHandler.removeCallbacks(delayedStartRunnable)
+        mainHandler.removeCallbacks(restoreBeepRunnable)
         silenceTimerJob?.cancel()
         autoCloseJob?.cancel()
         destroyRecognizer()
-        beepSuppressor.restore()
         overlayAlpha = 0f
         lifecycleScope.launch {
-            delay(180L)
+            // Brief grace window so closing beep stays suppressed, then always restore volume
+            delay(260L)
+            beepSuppressor.restore()
             finish()
             @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
@@ -536,7 +606,6 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         val ref = speechRecognizer ?: return
         speechRecognizer = null
         runCatching {
-            ref.stopListening()
             ref.cancel()
             ref.destroy()
         }
