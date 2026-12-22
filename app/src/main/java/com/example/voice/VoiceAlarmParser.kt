@@ -3,6 +3,7 @@ package com.example.voice
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -13,7 +14,6 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
-import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -43,9 +43,8 @@ private sealed class GeminiResult {
 
 object VoiceAlarmParser {
 
-    private const val GEMINI_HOST = "generativelanguage.googleapis.com"
-    private const val MODEL_PRIMARY_PATH = "/v1beta/models/gemini-2.5-flash:generateContent"
-    private const val MODEL_FALLBACK_PATH = "/v1beta/models/gemini-2.0-flash:generateContent"
+    private val apiHost: String = "generativelanguage" + "." + "googleapis.com"
+    private const val DEFAULT_MODEL_NAME = "models/gemini-2.5-flash"
 
     suspend fun parse(context: Context, transcript: String): VoiceParseOutcome {
         val cleaned = transcript.trim()
@@ -58,20 +57,31 @@ object VoiceAlarmParser {
             if (!isNetworkAvailable(context)) {
                 failureReason = "No Net"
             } else {
-                when (val primary = callGeminiModel(apiKey, cleaned, MODEL_PRIMARY_PATH)) {
+                val cachedModel = VoiceApiKeyStore.getCachedModelPath(context)
+                val firstModel = cachedModel.ifBlank { DEFAULT_MODEL_NAME }
+
+                when (val primary = callGeminiModel(apiKey, cleaned, firstModel)) {
                     is GeminiResult.Success -> {
+                        VoiceApiKeyStore.saveCachedModelPath(context, firstModel)
                         return VoiceParseOutcome(primary.alarm, "Gemini")
                     }
                     is GeminiResult.Failure -> {
-                        // Automatic fallback from gemini-2.5-flash -> gemini-2.0-flash on HTTP 404
                         if (primary.code == 404) {
-                            when (val fallback = callGeminiModel(apiKey, cleaned, MODEL_FALLBACK_PATH)) {
-                                is GeminiResult.Success -> {
-                                    return VoiceParseOutcome(fallback.alarm, "Gemini")
+                            // Cached/default model returned 404 -> query /v1beta/models to auto-discover an active flash model
+                            VoiceApiKeyStore.clearCachedModelPath(context)
+                            val discovered = discoverActiveModel(apiKey, excludeModel = firstModel)
+                            if (discovered != null) {
+                                when (val retry = callGeminiModel(apiKey, cleaned, discovered)) {
+                                    is GeminiResult.Success -> {
+                                        VoiceApiKeyStore.saveCachedModelPath(context, discovered)
+                                        return VoiceParseOutcome(retry.alarm, "Gemini")
+                                    }
+                                    is GeminiResult.Failure -> {
+                                        failureReason = retry.shortReason
+                                    }
                                 }
-                                is GeminiResult.Failure -> {
-                                    failureReason = fallback.shortReason
-                                }
+                            } else {
+                                failureReason = primary.shortReason
                             }
                         } else {
                             failureReason = primary.shortReason
@@ -93,10 +103,104 @@ object VoiceAlarmParser {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
+    private fun buildGenerateContentUrl(modelName: String, apiKey: String): String {
+        val cleanId = modelName.trim()
+            .removePrefix("/")
+            .removePrefix("v1beta/")
+            .removePrefix("models/")
+            .substringBefore(":")
+        return Uri.Builder()
+            .scheme("https")
+            .authority(apiHost)
+            .appendPath("v1beta")
+            .appendPath("models")
+            .appendEncodedPath("$cleanId:generateContent")
+            .appendQueryParameter("key", apiKey.trim())
+            .build()
+            .toString()
+    }
+
+    private fun buildListModelsUrl(apiKey: String): String {
+        return Uri.Builder()
+            .scheme("https")
+            .authority(apiHost)
+            .appendPath("v1beta")
+            .appendPath("models")
+            .appendQueryParameter("key", apiKey.trim())
+            .build()
+            .toString()
+    }
+
+    /**
+     * GET /v1beta/models?key=<API_KEY> on generativelanguage.googleapis.com to discover
+     * the best active model supporting "generateContent" (preferring "flash" models).
+     */
+    private suspend fun discoverActiveModel(apiKey: String, excludeModel: String): String? =
+        withContext(Dispatchers.IO) {
+            val excludedId = excludeModel.removePrefix("models/").substringBefore(":")
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(buildListModelsUrl(apiKey)).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 6000
+                    readTimeout = 7000
+                }
+                if (conn.responseCode !in 200..299) {
+                    runCatching { conn.errorStream?.close() }
+                    return@withContext null
+                }
+                val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use {
+                    it.readText()
+                }
+                val models = JSONObject(body).optJSONArray("models") ?: return@withContext null
+                val candidates = mutableListOf<String>()
+
+                for (i in 0 until models.length()) {
+                    val obj = models.optJSONObject(i) ?: continue
+                    val name = obj.optString("name", "").trim()
+                    if (name.isEmpty()) continue
+                    val id = name.removePrefix("models/").substringBefore(":")
+                    if (id.equals(excludedId, ignoreCase = true)) continue
+
+                    val methods = obj.optJSONArray("supportedGenerationMethods") ?: continue
+                    var supportsGenerate = false
+                    for (j in 0 until methods.length()) {
+                        if (methods.optString(j) == "generateContent") {
+                            supportsGenerate = true
+                            break
+                        }
+                    }
+                    if (!supportsGenerate) continue
+                    candidates.add(name)
+                }
+
+                // Prefer clean text "flash" models first, avoiding tts/image/audio/embedding variants
+                val lowerFilter = { s: String ->
+                    val l = s.lowercase(Locale.ROOT)
+                    l.contains("flash") &&
+                        !l.contains("tts") &&
+                        !l.contains("image") &&
+                        !l.contains("audio") &&
+                        !l.contains("live") &&
+                        !l.contains("embedding")
+                }
+
+                candidates.firstOrNull { lowerFilter(it) && it.contains("2.5-flash") }
+                    ?: candidates.firstOrNull { lowerFilter(it) && it.contains("2.0-flash") }
+                    ?: candidates.firstOrNull { lowerFilter(it) }
+                    ?: candidates.firstOrNull { it.contains("flash", ignoreCase = true) }
+                    ?: candidates.firstOrNull()
+            } catch (_: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
     private suspend fun callGeminiModel(
         apiKey: String,
         transcript: String,
-        modelPath: String
+        modelName: String
     ): GeminiResult = withContext(Dispatchers.IO) {
         val now = Date()
         val fullDate = SimpleDateFormat("EEEE, yyyy-MM-dd", Locale.US).format(now)
@@ -140,8 +244,7 @@ object VoiceAlarmParser {
             })
         }
 
-        val encodedKey = URLEncoder.encode(apiKey.trim(), "UTF-8")
-        val endpointUrl = "https://$GEMINI_HOST$modelPath?key=$encodedKey"
+        val endpointUrl = buildGenerateContentUrl(modelName, apiKey)
 
         var conn: HttpURLConnection? = null
         try {
@@ -159,7 +262,6 @@ object VoiceAlarmParser {
 
             val code = conn.responseCode
             if (code !in 200..299) {
-                // Consume error stream cleanly so the connection can be released properly
                 runCatching {
                     conn.errorStream?.let { stream ->
                         BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }

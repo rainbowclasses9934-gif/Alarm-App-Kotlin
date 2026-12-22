@@ -11,7 +11,6 @@ import android.speech.RecognitionListener
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -30,14 +29,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -71,9 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.example.alarm.AlarmScheduler
 import com.example.data.AlarmCategory
@@ -183,14 +178,12 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             runCatching { window.setBackgroundBlurRadius(0) }
         }
 
-        // Tightly wrap the floating orb + pill at bottom center so all touches outside pass through
-        window.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-        window.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
-
-        val extraBottomPx = (24f * resources.displayMetrics.density).toInt()
+        // Full-screen transparent container with SOFT_INPUT_ADJUST_NOTHING so window insets
+        // and changing transcript height NEVER shift or jitter the locked CM orb.
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         window.attributes = window.attributes.apply {
             dimAmount = 0f
-            y = extraBottomPx
             flags = (flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()) or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -198,18 +191,6 @@ class VoiceAlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 flags = flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                 blurBehindRadius = 0
             }
-        }
-
-        // Float gracefully above the system navigation bar without adding any solid bar
-        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
-            val navBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            val lp = window.attributes
-            val desiredY = navBarBottom + extraBottomPx
-            if (lp.y != desiredY) {
-                lp.y = desiredY
-                window.attributes = lp
-            }
-            insets
         }
     }
 
@@ -623,22 +604,23 @@ private fun VoiceOrbOverlay(
         is VoiceUiState.Error -> state.message
     }
 
-    // Compact wrap-content container ONLY — zero full-screen scrim, so outside touches pass through!
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    // Root full-screen Box: orb and transcript pill are anchored independently so changing
+    // pill text height expands upward ONLY and NEVER moves or jitters the CM orb.
+    Box(
         modifier = Modifier
-            .wrapContentSize()
+            .fillMaxSize()
             .alpha(smoothedAlpha)
-            .padding(horizontal = 12.dp, vertical = 4.dp)
     ) {
-        // Compact dark translucent speech-feedback pill right above the orb
+        // Independently bottom-anchored transcript pill above the locked orb (grows upward only)
         Surface(
             shape = CircleShape,
             color = Color(0xD40F172A),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
             modifier = Modifier
-                .widthIn(min = 120.dp, max = 300.dp)
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 104.dp, start = 24.dp, end = 24.dp)
+                .widthIn(min = 120.dp, max = 320.dp)
                 .testTag("voice_transcript_pill")
         ) {
             AnimatedContent(
@@ -651,7 +633,7 @@ private fun VoiceOrbOverlay(
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
@@ -659,10 +641,13 @@ private fun VoiceOrbOverlay(
             }
         }
 
-        // Tight-rimmed 3D glossy pearl/glass sphere (68.dp orb inside 76.dp ambient edge halo)
+        // Tight-rimmed 3D glossy pearl/glass sphere — strictly locked X/Y coordinates at bottom center
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp) // 76dp outer halo with 4dp bottom halo margin -> 68dp orb sits at 20dp!
                 .size(76.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
